@@ -660,7 +660,7 @@ const fold = (str) =>
     .toLowerCase();
 async function search() {
   const input = $("#query");
-  cities ??= fetch("/cities.json").then((r) => r.json());
+  cities ??= fetch(import.meta.env.BASE_URL + "cities.json").then((r) => r.json());
   const list = await cities;
   if (!input.isConnected) return;
   const q = fold(input.value.trim());

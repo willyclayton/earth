@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','index.html')\"",
     "preview": "vite preview",
     "test": "node check.mjs"
   },

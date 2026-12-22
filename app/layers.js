@@ -144,11 +144,11 @@ export async function refresh(k) {
     const data = await get(k, urls[k][1]);
     setData(k, data, "Online");
   } catch {
-    if (!feeds[k]) setData(k, await get(k, "/" + urls[k][0]), "Snapshot");
+    if (!feeds[k]) setData(k, await get(k, import.meta.env.BASE_URL + urls[k][0]), "Snapshot");
   }
 }
 for (const k of Object.keys(urls)) {
-  get(k, "/" + urls[k][0]).then((d) => setData(k, d, "Snapshot"));
+  get(k, import.meta.env.BASE_URL + urls[k][0]).then((d) => setData(k, d, "Snapshot"));
 }
 for (const k of ["Earthquakes", "Wildfires"])
   animate(k, (t, s) => {

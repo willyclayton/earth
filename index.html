@@ -12,7 +12,9 @@
       name="description"
       content="One planet. A million things happening right now. Explore an interactive Earth in 3D."
     />
-    <link rel="icon" href="/logo.svg" />
+    <link rel="icon" href="/earth/dist/logo.svg" />
+    <script type="module" crossorigin src="/earth/dist/assets/index-POwF7O46.js"></script>
+    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-y584QLuu.css">
   </head>
   <body>
     <canvas
@@ -20,13 +22,13 @@
       aria-label="Earth in 3D. Drag to orbit, scroll or pinch to zoom."
     ></canvas>
     <div id="loading">
-      <img src="/logo.svg" width="48" alt="" />EARTH MACHINE<small
+      <img src="/earth/dist/logo.svg" width="48" alt="" />EARTH MACHINE<small
         >One planet. A million things happening right now.</small
       >
     </div>
     <main>
       <header>
-        <div class="brand"><img src="/logo.svg" alt="" />EARTH MACHINE</div>
+        <div class="brand"><img src="/earth/dist/logo.svg" alt="" />EARTH MACHINE</div>
         <div class="clock">
           <button id="live" title="Return to live time"></button
           ><span id="date"></span><span id="clock"></span> UTC
@@ -157,6 +159,5 @@
       data-icon="Eye"
       title="Show interface (H)"
     ></button>
-    <script type="module" src="/main.js"></script>
   </body>
 </html>

@@ -39,7 +39,7 @@ const loader = new T.TextureLoader();
 let count = 0;
 function load(file) {
   const map = loader.load(
-    "/" + file,
+    import.meta.env.BASE_URL + file,
     () => {
       if (++count === 6) document.querySelector("#loading").style.opacity = 0;
     },
@@ -106,7 +106,7 @@ const sky = new T.Mesh(
   new T.SphereGeometry(97, 48, 32),
   new T.ShaderMaterial({
     vertexShader,
-    uniforms: { stars: { value: loader.load("/sky.jpg") } },
+    uniforms: { stars: { value: loader.load(import.meta.env.BASE_URL + "sky.jpg") } },
     side: T.BackSide,
     depthWrite: false,
     fragmentShader: `varying vec2 st;uniform sampler2D stars;void main(){vec3 s=texture2D(stars,st).rgb;gl_FragColor=vec4(vec3(.004,.009,.019)+s*vec3(.29,.37,.48),1.);}`,
@@ -134,7 +134,7 @@ scene.add(field);
 field.renderOrder = -5;
 const moon = new T.Mesh(
   new T.SphereGeometry(0.273, 72, 48),
-  new T.MeshStandardMaterial({ map: loader.load("/moon.jpg") }),
+  new T.MeshStandardMaterial({ map: loader.load(import.meta.env.BASE_URL + "moon.jpg") }),
 );
 const light = new T.DirectionalLight(0xffffff, 2.3);
 scene.add(moon, light, new T.AmbientLight(0xbaceff, 0.22));
@@ -202,7 +202,7 @@ export function highRes() {
   if (software || hd || renderer.capabilities.maxTextureSize < 8192) return;
   hd = true;
   for (const k of ["dayMap", "cloudMap", "nightMap"]) {
-    const t = loader.load("/" + maps[k].replace("4", ""), () => {
+    const t = loader.load(import.meta.env.BASE_URL + maps[k].replace("4", ""), () => {
       U[k].value.dispose();
       U[k].value = t;
     });

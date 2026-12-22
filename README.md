@@ -9,7 +9,7 @@ npm ci
 npm run dev -- --port 3000
 ```
 
-Run `npm run build` for a static site in `dist/`. Serve it at the origin root. With the development server running, `npm test` exercises the UI in headless Chromium with external feeds blocked. Override `CHROMIUM` (default /usr/bin/chromium), `URL`, and optionally `SNAP` (existing screenshot directory) as needed.
+GitHub Pages serves the repository root on main. Edit the source in `app/`, run `npm run build`, then commit both the generated root `index.html` and `dist/`. Production URLs use `/earth/dist/`. With the development server running, `npm test` exercises the UI in headless Chromium with external feeds blocked. Override `CHROMIUM` (default /usr/bin/chromium), `URL`, and optionally `SNAP` (existing screenshot directory) as needed.
 
 ## Explore
 
