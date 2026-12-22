@@ -4,43 +4,49 @@ Aircraft, ships, trains, satellites and current weather on one 3D globe. Nothing
 
 ```sh
 npm ci
-npm run dev -- --port 3000
+npm --prefix relay ci
+npm run relay                  # aircraft and ships, on port 8787
+npm run dev -- --port 3000    # in a second terminal
 npm test        # with the dev server running; feeds are replaced with fixtures
 npm run build   # writes dist/ and index.html, commit both
 ```
 
-Behind an HTTP proxy, start the dev server with `NODE_USE_ENV_PROXY=1`. GitHub Pages serves the repository root on `main`. Use a browser with WebGL 2.
+GitHub Pages serves the repository root on `main`. Use a browser with WebGL 2.
 
 ## Layers and sources
 
-| Layer                     | Source                                                                                                  | Updates                                 | Limits                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Airplanes                 | [adsb.fi](https://github.com/adsbfi/opendata) ADS-B                                                     | about every 18 s                        | Within about 1,200 km of the map center. Gaps over oceans and remote land. Needs the relay below |
-| Cargo ships               | [Fintraffic](https://www.digitraffic.fi/en/marine-traffic/) AIS                                         | 1 min                                   | Baltic Sea only. Cargo ships and tankers                                                         |
-| Trains                    | [Amtraker](https://amtraker.com) and [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/)       | 1 min                                   | Amtrak, VIA Rail, Brightline and Finland                                                         |
-| Satellites and ISS        | [CelesTrak](https://celestrak.org) orbits, SGP4                                                         | Position every second, orbits every 2 h | Stations, bright objects and weather satellites                                                  |
-| Temperature, wind, clouds | [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) 0.25°                                       | Hourly                                  | Model values for the nearest hour, not measurements                                              |
-| Precipitation             | [NOAA MRMS](https://registry.opendata.aws/noaa-mrms-pds/) radar over the lower 48 states, GFS elsewhere | 4 min, hourly                           | Snow or rain type always comes from GFS                                                          |
-| Storms                    | [NASA EONET](https://eonet.gsfc.nasa.gov)                                                               | Hourly                                  | Position of the latest advisory                                                                  |
-| Airports                  | [OurAirports](https://ourairports.com/data/)                                                            | Snapshot                                | Airports with scheduled service                                                                  |
-| Flight routes             | [VRS standing data](https://github.com/vradarserver/standing-data)                                      | On selection                            | The usual route for a callsign, hidden when the aircraft is not near it                          |
-| Ports, rail lines, labels | [Natural Earth](https://www.naturalearthdata.com)                                                       | Snapshot                                | Generalized reference map                                                                        |
-| Shipping lanes            | [Benden 2022](https://doi.org/10.5281/zenodo.6361763), from a 2012 CIA map                              | Snapshot                                | Typical lanes, not current traffic                                                               |
-| Day and night             | [Astronomy Engine](https://github.com/cosinekitty/astronomy)                                            | 5 s                                     | City lights are a fixed image                                                                    |
+| Layer                     | Source                                                                                                                                    | Updates                                 | Limits                                                                                                                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Airplanes                 | [adsb.fi](https://adsb.fi) ADS-B, through the relay                                                                                       | Every 5 s                               | Worldwide where volunteers have receivers, so gaps over oceans and remote land. The relay may ask once per second, so positions are seconds old near your view and up to 5 minutes old elsewhere |
+| Cargo ships               | [AISStream](https://aisstream.io) worldwide through the relay, [Fintraffic](https://www.digitraffic.fi/en/marine-traffic/) for the Baltic | 15 s                                    | Coastal receivers, so gaps in open ocean. Without the relay: Baltic Sea only                                                                                                                     |
+| Trains                    | [Amtraker](https://amtraker.com) and [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/)                                         | 1 min                                   | Amtrak, VIA Rail, Brightline and Finland                                                                                                                                                         |
+| Satellites and ISS        | [CelesTrak](https://celestrak.org) orbits, SGP4                                                                                           | Position every second, orbits every 2 h | Stations, bright objects and weather satellites                                                                                                                                                  |
+| Temperature, wind         | [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) 0.25°                                                                         | Hourly                                  | Model values for the nearest hour, not measurements                                                                                                                                              |
+| Precipitation             | [NOAA MRMS](https://registry.opendata.aws/noaa-mrms-pds/) radar over the lower 48 states, GFS elsewhere                                   | 4 min, hourly                           | Snow or rain type always comes from GFS                                                                                                                                                          |
+| Clouds                    | [NOAA GMGSI](https://registry.opendata.aws/noaa-gmgsi/) infrared satellite mosaic                                                         | Hourly                                  | Observed, usually 35 to 95 minutes old. Low fog-like cloud barely shows in infrared. GFS fills in near the poles and where the image has gaps                                                    |
+| Storms                    | [NASA EONET](https://eonet.gsfc.nasa.gov)                                                                                                 | Hourly                                  | Position of the latest advisory                                                                                                                                                                  |
+| Airports                  | [OurAirports](https://ourairports.com/data/)                                                                                              | Snapshot                                | Airports with scheduled service                                                                                                                                                                  |
+| Flight routes             | [VRS standing data](https://github.com/vradarserver/standing-data)                                                                        | On selection                            | The usual route for a callsign, hidden when the aircraft is not near it                                                                                                                          |
+| Ports, rail lines, labels | [Natural Earth](https://www.naturalearthdata.com)                                                                                         | Snapshot                                | Generalized reference map                                                                                                                                                                        |
+| Shipping lanes            | [Benden 2022](https://doi.org/10.5281/zenodo.6361763), from a 2012 CIA map                                                                | Snapshot                                | Typical lanes, not current traffic                                                                                                                                                               |
+| Day and night             | [Astronomy Engine](https://github.com/cosinekitty/astronomy)                                                                              | 5 s                                     | City lights are a fixed image                                                                                                                                                                    |
 
-Positions older than 1 minute (aircraft) or 20 minutes (ships, trains) are dropped. Aircraft and ships move along their last reported course between updates, for at most 60 and 90 seconds. Wind streaks follow the real wind field but run faster than real time.
+Positions older than 5 minutes (aircraft) or 20 minutes (ships, trains) are dropped, and fade as they age. Between updates, aircraft and ships keep moving along their last reported course, for at most 4 and 2 minutes. The light trails show heading and speed, not the path flown. Models are far larger than life. Wind streaks and rain appear only where the data has them, but move faster than real time.
+
+Undersea cables are left out: the usual dataset has no license that allows republishing it.
 
 Run `node scripts/reference.mjs` to refresh the snapshots.
 
-## Airplanes on the public site
+## The relay
 
-No free aircraft feed can be read straight from a browser, so `relay/worker.js` passes the data through a Cloudflare Worker:
+No free worldwide aircraft or ship feed can be read straight from a browser. `relay/` is a Cloudflare Worker with one Durable Object that collects both while somebody is watching and stops 90 seconds after the last visitor leaves.
 
-1. `cd relay && npx wrangler deploy`
-2. Put the address it prints in `app/config.js`.
-3. `npm run build`, then commit.
+1. Get a free ship key at [aisstream.io](https://aisstream.io).
+2. `cd relay && npm ci && npx wrangler deploy`
+3. `npx wrangler secret put AISSTREAM_KEY`, and paste the key.
+4. Put the address from step 2 in `app/config.js`, run `npm run build`, then commit.
 
-The dev server runs the relay itself. adsb.fi data is for personal, non-commercial use, at one request per second.
+For local ships, copy `relay/.dev.vars.example` to `relay/.dev.vars` and add the key. adsb.fi data is for personal, non-commercial use.
 
 ## Attribution
 

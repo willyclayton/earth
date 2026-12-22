@@ -1,4 +1,4 @@
-import { PLANES_RELAY } from "./config";
+import { RELAY } from "./config";
 // Live position feeds. Every item carries the time of its own fix, and anything
 // older than the feed's limit is dropped rather than shown as current.
 const MINUTE = 60000;
@@ -21,68 +21,111 @@ const fresh = (items, limit) => {
   );
 };
 
-// adsb.fi serves 250 nautical mile circles at one request per second, so this
-// covers seven circles around the middle of the map, nearest first.
-const aircraft = new Map();
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function planes({ lat, lon }, show, moved) {
-  if (!PLANES_RELAY) throw Error("the aircraft relay is not set up yet");
-  const spots = [[lat, lon]];
-  for (let a = 0; a < 360; a += 60) {
-    const y = lat + 7 * Math.cos((a * Math.PI) / 180);
-    if (Math.abs(y) < 88)
-      spots.push([
-        y,
-        lon +
-          (7 * Math.sin((a * Math.PI) / 180)) / Math.cos((y * Math.PI) / 180),
-      ]);
-  }
-  let failure,
-    answered = 0;
-  const current = () => {
-    const items = fresh([...aircraft.values()], MINUTE);
-    aircraft.clear();
-    for (const i of items) aircraft.set(i.id, i);
+// The relay sends everything once, then only what changed.
+function relayed(path) {
+  const known = new Map();
+  let since = 0,
+    last = 0;
+  return async (limit, read, query = "") => {
+    if (!RELAY) throw Error("the relay is not set up yet");
+    // After a pause, start again rather than trust a gap.
+    if (Date.now() - last > 2 * MINUTE) since = 0;
+    const d = await get(
+      new URL(`${RELAY}/${path}?since=${since}${query}`, location.href),
+    );
+    last = Date.now();
+    since = d.now;
+    // Fix times come from the relay's clock.
+    const skew = last - d.now;
+    for (const row of d.items) known.set(row[0], read(row, skew));
+    const items = fresh([...known.values()], limit);
+    if (items.length < known.size) {
+      known.clear();
+      for (const i of items) known.set(i.id, i);
+    }
+    if (!items.length && d.error) throw Error(d.error);
     return items;
   };
-  for (const [y, x] of spots) {
-    if (moved()) break;
-    try {
-      const d = await get(
-        new URL(
-          `${PLANES_RELAY}/${y.toFixed(2)}/${(((((x + 180) % 360) + 360) % 360) - 180).toFixed(2)}`,
-          location.href,
-        ),
-      );
-      const now = Date.now();
-      for (const a of d.ac)
-        if (a.alt_baro !== "ground" && a.lat != null)
-          aircraft.set(a.hex, {
-            id: a.hex,
-            callsign: (a.flight || "").trim(),
-            model: a.desc || a.t,
-            registration: a.r,
-            time: now - (a.seen_pos || 0) * 1000,
-            lat: a.lat,
-            lon: a.lon,
-            feet: a.alt_baro ?? a.alt_geom,
-            speed: (a.gs || 0) * 0.514444,
-            heading: a.track ?? a.true_heading ?? 0,
-            climb: a.baro_rate ?? a.geom_rate,
-          });
-      answered++;
-      show(current());
-    } catch (e) {
-      failure = e;
-    }
-    await wait(1100);
-  }
-  if (!answered && failure) throw failure;
-  return { source: "adsb.fi", items: current() };
 }
+export const PLANE_LIFE = 5 * MINUTE;
+const sky = relayed("planes");
+export const planes = (view) =>
+  sky(
+    PLANE_LIFE,
+    (
+      [
+        id,
+        callsign,
+        model,
+        registration,
+        lat,
+        lon,
+        feet,
+        knots,
+        heading,
+        climb,
+        time,
+      ],
+      skew,
+    ) => ({
+      id,
+      callsign,
+      model,
+      registration,
+      lat,
+      lon,
+      feet,
+      heading,
+      climb,
+      speed: knots * 0.514444,
+      alt: ((feet || 0) * 0.3048) / 6371000,
+      time: time + skew,
+    }),
+    view ? `&lat=${view.lat.toFixed(2)}&lon=${view.lon.toFixed(2)}` : "",
+  );
 
+const ais = (
+  id,
+  lat,
+  lon,
+  sog,
+  cog,
+  heading,
+  time,
+  type,
+  name,
+  destination,
+  draught,
+) => ({
+  id,
+  lat,
+  lon,
+  time,
+  type,
+  name,
+  destination,
+  draught,
+  // AIS: 102.3 kn, 360° and 511 mean "not available".
+  knots: sog < 102 ? sog : null,
+  speed: sog < 102 ? sog * 0.514444 : 0,
+  heading:
+    sog > 0.5 && cog < 360
+      ? cog
+      : heading < 360
+        ? heading
+        : cog < 360
+          ? cog
+          : 0,
+});
+const sea = relayed("ships");
+const world = () =>
+  sea(
+    20 * MINUTE,
+    ([id, lat, lon, sog, cog, heading, time, ...details], skew) =>
+      ais(id, lat, lon, sog, cog, heading, time + skew, ...details),
+  );
 let registry;
-export async function ships() {
+async function baltic() {
   const base = "https://meri.digitraffic.fi/api/ais/v1/";
   registry ??= get(base + "vessels").then(
     (list) => new Map(list.map((v) => [v.mmsi, v])),
@@ -92,30 +135,42 @@ export async function ships() {
     registry,
     get(base + "locations?from=" + (Date.now() - 20 * MINUTE)),
   ]);
-  const items = d.features.map(({ mmsi, geometry, properties: p }) => {
-    const v = names.get(mmsi) || {};
-    return {
-      id: mmsi,
-      name: v.name,
-      type: v.shipType,
-      destination: v.destination,
-      draught: v.draught / 10,
-      lon: geometry.coordinates[0],
-      lat: geometry.coordinates[1],
-      time: p.timestampExternal,
-      // AIS: 102.3 kn, 360° and 511 mean "not available".
-      knots: p.sog < 102 ? p.sog : null,
-      speed: p.sog < 102 ? p.sog * 0.514444 : 0,
-      heading: p.cog < 360 ? p.cog : p.heading < 360 ? p.heading : 0,
-    };
-  });
+  return fresh(
+    d.features
+      .map(({ mmsi, geometry: { coordinates: c }, properties: p }) => {
+        const v = names.get(mmsi) || {};
+        return ais(
+          mmsi,
+          c[1],
+          c[0],
+          p.sog,
+          p.cog,
+          p.heading,
+          p.timestampExternal,
+          v.shipType,
+          v.name,
+          v.destination,
+          v.draught / 10,
+        );
+      })
+      // AIS types 70-79 are cargo ships, 80-89 tankers.
+      .filter((i) => i.type >= 70 && i.type < 90),
+    20 * MINUTE,
+  );
+}
+let balticShips = { at: 0 };
+export async function ships() {
+  if (Date.now() - balticShips.at > MINUTE)
+    balticShips = { at: Date.now(), result: baltic() };
+  const [w, b] = await Promise.allSettled([world(), balticShips.result]);
+  if (w.status === "rejected" && b.status === "rejected") throw b.reason;
+  const all = new Map();
+  for (const part of [b, w])
+    for (const i of part.value || [])
+      if (!(all.get(i.id)?.time > i.time)) all.set(i.id, i);
   return {
-    source: "Fintraffic AIS",
-    // AIS types 70-79 are cargo ships, 80-89 tankers.
-    items: fresh(
-      items.filter((i) => i.type >= 70 && i.type < 90),
-      20 * MINUTE,
-    ),
+    items: fresh([...all.values()], 20 * MINUTE),
+    worldwide: w.status === "fulfilled",
   };
 }
 

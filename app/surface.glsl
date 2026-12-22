@@ -1,9 +1,24 @@
 varying vec3 pos;
 varying vec2 st;
-uniform sampler2D dayMap,nightMap,heightMap,waterMap,cloudMap,tempMap,rainMap,radarMap;
+uniform sampler2D dayMap,nightMap,heightMap,waterMap,cloudMap,tempMap,rainMap,radarMap,irMap,skinMap;
 uniform vec3 sun;
 uniform vec4 radarBox;
-uniform float daynight,lights,clouds,heat,rain;
+uniform float daynight,lights,clouds,observed,heat,rain,time;
+// Cloud from infrared: how much colder the cloud top is than the ground below.
+float cloudAt(vec2 st){
+ vec2 g=vec2(fract(st.x+.5)+.5/1440.,(st.y*720.+.5)/721.);
+ float model=smoothstep(.15,1.,texture2D(cloudMap,g).r)*.75;
+ float lat=(st.y-.5)*3.14159265;
+ // The mosaic is a Mercator map between 72.7 N and S.
+ float m=(log(tan(.78539816+lat*.5))+1.88599)/3.77133;
+ if(observed<.5||m<=.001||m>=.999)return model;
+ float raw=texture2D(irMap,vec2(st.x,m)).r*255.;
+ float top=raw>=176.?418.-raw:330.-raw*.5;
+ float skin=texture2D(skinMap,g).r*255./1.5+160.;
+ float seen=smoothstep(5.,92.,skin-top);
+ float gone=max(smoothstep(249.,253.,raw),smoothstep(66.,72.,abs(degrees(lat))));
+ return mix(seen,model,gone);
+}
 vec3 ramp(float c){
  vec3 k=vec3(.36,.16,.55);
  k=mix(k,vec3(.16,.27,.75),smoothstep(-45.,-25.,c));
@@ -29,12 +44,25 @@ void main(){
  float d=dot(n,sun);
  float day=mix(1.,smoothstep(-.10,.12,d),daynight);
  float power=mix(.62,pow(max(0.,d),.5),daynight);
- float cloud=clouds*smoothstep(.08,1.,texture2D(cloudMap,g).r);
- col=mix(col,vec3(.90,.94,.98),cloud*.86);
- vec3 lit=col*(.22+power*.85);
- vec3 dark=col*vec3(.17,.21,.30)+vec3(.006,.012,.022);
+ // Low sun stretches cloud shadows across the surface.
+ vec3 east=normalize(vec3(n.z,0.,-n.x)+1e-5),nor=cross(n,east);
+ vec2 toSun=vec2(dot(sun,east),dot(sun,nor));
+ float cloud=clouds*cloudAt(st);
+ // Colder tops are higher and thicker: brighter, and fully opaque sooner.
+ float tall=cloud;cloud=smoothstep(.01,.42,cloud);
+ float shade=clouds*smoothstep(.01,.42,cloudAt(st+toSun*vec2(.0022,.0034)));
+ col*=1.-.55*shade*daynight*(1.-cloud);
+ vec3 half3=normalize(sun+v);
+ float glint=pow(max(dot(n,half3),0.),90.)*sea*(1.-cloud)*daynight;
+ float relief=clamp(1.+(cloud-shade)*1.3,.62,1.35);
+ col=mix(col,vec3(.93,.96,1.)*relief*(.66+.5*tall),cloud*.86);
+ vec3 warm=mix(vec3(1.25,.62,.34),vec3(1.),smoothstep(-.02,.30,d));
+ vec3 lit=col*(.16+power*1.02)*mix(vec3(1.),warm,daynight)+vec3(1.,.86,.62)*glint*.75;
+ vec3 dark=col*vec3(.17,.23,.36)+vec3(.004,.009,.02);
  float city=max(0.,texture2D(nightMap,st).r-.063);
- col=mix(dark,lit,day)+vec3(1.,.66,.3)*city*1.7*lights*(1.-day)*(1.-.6*cloud);
+ lit=min(lit/(1.+.28*lit),.97);
+ col=mix(dark,lit,day);
+ vec3 lamps=vec3(1.,.66,.3)*(city*1.5+city*city*3.)*lights*(1.-day)*(1.-.6*cloud);
  // Data colours keep their value on the night side so the legend stays true.
  float c=texture2D(tempMap,g).r*127.5-70.;
  float luma=dot(land,vec3(.3,.6,.1));
@@ -51,8 +79,10 @@ void main(){
  wet=mix(wet,vec3(1.,.85,.2),smoothstep(2.5,7.5,mm));
  wet=mix(wet,vec3(1.,.2,.25),smoothstep(7.5,20.,mm));
  wet=mix(wet,vec3(.93,.84,1.),smoothstep(.4,.6,r.g));
+ wet*=.88+.12*sin(time*2.4+st.x*900.+st.y*700.);
  col=mix(col,wet,rain*smoothstep(.08,.35,mm)*.85);
- float glow=mix(1.,.2+.8*day,daynight);
+ float glow=mix(1.,.16+.84*smoothstep(-.3,.4,d),daynight);
  col+=(vec3(.10,.32,.70)*pow(rim,2.8)+vec3(.3,.66,1.)*pow(rim,9.))*glow*.8;
- gl_FragColor=vec4(col,1.);
+ // Lamps go on last: they may glow, everything else stays below 1.
+ gl_FragColor=vec4(min(col,.98)+lamps*(1.-.8*max(heat,0.)),1.);
 }

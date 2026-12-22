@@ -13,8 +13,8 @@
       content="Aircraft, ships, trains, satellites and current weather on one globe."
     />
     <link rel="icon" href="/earth/dist/logo.svg" />
-    <script type="module" crossorigin src="/earth/dist/assets/index-BUnFoVMz.js"></script>
-    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-tx5EBW8w.css">
+    <script type="module" crossorigin src="/earth/dist/assets/index-D7tzhVbT.js"></script>
+    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-BDoAuXZf.css">
   </head>
   <body>
     <canvas
@@ -22,17 +22,10 @@
       aria-label="Globe. Drag to turn, scroll or pinch to zoom, select a marker or place for details."
     ></canvas>
     <div id="labels" aria-hidden="true"></div>
-    <div id="loading">
-      <img src="/earth/dist/logo.svg" width="40" alt="" /><small>Loading the map</small>
-    </div>
-    <section id="panel">
-      <header>
-        <img src="/earth/dist/logo.svg" width="26" alt="" />
-        <h1>Earth Machine</h1>
-        <button id="fold" aria-expanded="true" aria-controls="layers">
-          Layers
-        </button>
-      </header>
+    <div id="loading"><small>Earth Machine</small></div>
+    <div id="ring" hidden></div>
+    <header>
+      <h1>Earth Machine</h1>
       <div id="search">
         <input
           id="query"
@@ -43,15 +36,25 @@
         />
         <div id="results"></div>
       </div>
-      <div id="layers"></div>
-    </section>
-    <time id="clock"></time>
+      <time id="clock"></time>
+    </header>
     <div id="zoom">
       <button id="plus" aria-label="Zoom in"></button>
       <button id="minus" aria-label="Zoom out"></button>
       <button id="locate" aria-label="Go to my location"></button>
     </div>
-    <section id="legend"></section>
-    <section id="card" hidden aria-live="polite"></section>
+    <section id="card" hidden aria-live="polite">
+      <canvas id="hero" hidden></canvas>
+      <div id="details"></div>
+    </section>
+    <footer>
+      <div id="caption">
+        <p id="status"></p>
+        <div id="legend"></div>
+      </div>
+      <div id="dock">
+        <div id="tiles"><canvas id="stage"></canvas></div>
+      </div>
+    </footer>
   </body>
 </html>

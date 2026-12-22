@@ -1,24 +1,5 @@
 import "./style.css";
-import {
-  createElement,
-  Plane,
-  Ship,
-  TrainFront,
-  Satellite,
-  Thermometer,
-  CloudRain,
-  Wind,
-  Cloud,
-  TowerControl,
-  Anchor,
-  TrainTrack,
-  Building2,
-  SunMoon,
-  Plus,
-  Minus,
-  LocateFixed,
-  X,
-} from "lucide";
+import { createElement, Plus, Minus, LocateFixed, X } from "lucide";
 import {
   view,
   render,
@@ -33,23 +14,9 @@ import {
 import { where } from "./markers";
 import * as L from "./layers";
 import { route } from "./feeds";
+import { Stage } from "./stage";
 
 const $ = (s) => document.querySelector(s);
-const icons = {
-  planes: Plane,
-  ships: Ship,
-  trains: TrainFront,
-  satellites: Satellite,
-  temperature: Thermometer,
-  precipitation: CloudRain,
-  wind: Wind,
-  clouds: Cloud,
-  airports: TowerControl,
-  ports: Anchor,
-  rail: TrainTrack,
-  city: Building2,
-  daynight: SunMoon,
-};
 const icon = (i) => createElement(i).outerHTML;
 const esc = (s) =>
   String(s).replace(
@@ -66,59 +33,123 @@ const ago = (t) => {
 };
 const utc = (t) => new Date(t).toISOString().slice(11, 16) + " UTC";
 
-// Layer list
+// The dock: one live 3D scene per layer
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 const saved = (() => {
   try {
     return JSON.parse(localStorage.getItem("layers"));
   } catch {
     return null;
   }
-})() || ["planes", "ships", "trains", "clouds", "city", "daynight"];
-let group;
-$("#layers").innerHTML = Object.entries(L.layers)
-  .map(([k, l]) => {
-    const head = l.group === group ? "" : `<h2>${(group = l.group)}</h2>`;
-    return `${head}<label class="layer" style="--c:${l.color}">${icon(icons[k])}<span>${l.name}</span><input type="checkbox" data-layer="${k}" ${saved.includes(k) ? "checked" : ""}><small></small></label>`;
-  })
-  .join("");
-const inputs = [...document.querySelectorAll("[data-layer]")];
-for (const el of inputs) {
-  if (el.checked && L.layers[el.dataset.layer])
-    L.toggle(el.dataset.layer, true);
-  el.onchange = () => {
-    L.toggle(el.dataset.layer, el.checked);
+})() || [
+  "planes",
+  "ships",
+  "trains",
+  "satellites",
+  "clouds",
+  "city",
+  "daynight",
+];
+$("#tiles").insertAdjacentHTML(
+  "beforeend",
+  Object.entries(L.layers)
+    .map(
+      ([k, l]) =>
+        `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b>${l.name}</b><small></small></button>`,
+    )
+    .join(""),
+);
+const tiles = [...document.querySelectorAll(".tile")],
+  stage = new Stage($("#stage"));
+let focus = saved[0] in L.layers ? saved[0] : "planes";
+for (const el of tiles) {
+  const k = el.dataset.layer,
+    art = el.querySelector(".art"),
+    dock = $("#dock");
+  const item = stage.add(k, () => {
+    const x = el.offsetLeft;
+    if (
+      x + el.offsetWidth < dock.scrollLeft ||
+      x > dock.scrollLeft + dock.clientWidth
+    )
+      return null;
+    return {
+      x: art.offsetLeft,
+      y: art.offsetTop,
+      w: art.offsetWidth,
+      h: art.offsetHeight,
+    };
+  });
+  const set = (on) => {
+    item.on = on;
+    el.setAttribute("aria-pressed", on);
+    L.toggle(k, on);
+  };
+  set(saved.includes(k));
+  el.onclick = () => {
+    set(!item.on);
     localStorage.setItem("layers", JSON.stringify([...L.enabled]));
+    focus = k;
     status();
     legend();
   };
+  el.onpointerenter = el.onfocus = () => {
+    item.hover = true;
+    focus = k;
+    status();
+  };
+  el.onpointerleave = el.onblur = () => (item.hover = false);
 }
+// The strip scrolls sideways with a normal mouse wheel too.
+$("#dock").addEventListener(
+  "wheel",
+  (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
+      $("#dock").scrollLeft += e.deltaY;
+  },
+  { passive: true },
+);
+const number = (x) => x.toLocaleString("en-US");
 function status() {
-  for (const el of inputs) {
+  for (const el of tiles) {
     const k = el.dataset.layer,
-      s = L.state[k],
-      out = el.nextElementSibling;
-    let text = "",
-      bad = false;
-    if (el.checked) {
-      if (s?.error) {
-        bad = true;
-        text = "No live data: " + s.error + ". Retrying.";
-      } else if (!s?.text) text = "Loading";
-      else {
-        text = s.text;
-        if (s.valid) text += ", valid " + utc(s.time);
-        else if (s.time) text += " · " + ago(s.time);
-        if (L.layers[k].scope) text += " · " + L.layers[k].scope;
-        if (s.partial && k === "trains") text += " · one feed is down";
-      }
-    }
+      s = L.state[k];
+    let text = "";
+    if (L.enabled.has(k))
+      text = s?.error
+        ? "Offline"
+        : !s?.text
+          ? "Loading"
+          : s.n != null
+            ? number(s.n)
+            : s.valid
+              ? utc(s.valid)
+              : "On";
+    const out = el.lastElementChild;
     if (out.textContent !== text) out.textContent = text;
-    out.classList.toggle("bad", bad);
+    el.classList.toggle("bad", !!s?.error && L.enabled.has(k));
+  }
+  const l = L.layers[focus],
+    s = L.state[focus];
+  let text = "Off";
+  if (L.enabled.has(focus)) {
+    if (s?.error) text = "No live data: " + s.error + ". Trying again.";
+    else if (!s?.text) text = "Loading";
+    else {
+      text = (s.n != null ? number(s.n) + " " : "") + s.text;
+      if (s.valid) text += " " + utc(s.valid);
+      if (s.time) text += ", updated " + ago(s.time);
+    }
+  }
+  const html = `<b style="color:${l.color}">${l.name}</b> ${esc(text)}. <a href="${l.source[1]}" target="_blank" rel="noopener">${l.source[0]}</a>`;
+  if ($("#status").dataset.html !== html) {
+    $("#status").dataset.html = html;
+    $("#status").innerHTML = html;
   }
 }
 function legend() {
   const bar = (title, colors, ticks) =>
-    `<div><b>${title}</b><i style="background:linear-gradient(90deg,${colors})"></i><span>${ticks.map((t) => `<em style="font-style:normal">${t}</em>`).join("")}</span></div>`;
+    `<div><b>${title}</b><i style="background:linear-gradient(90deg,${colors})"></i><span>${ticks.map((t) => `<em>${t}</em>`).join("")}</span></div>`;
   $("#legend").innerHTML =
     (L.enabled.has("temperature")
       ? bar(
@@ -133,23 +164,40 @@ function legend() {
           "#268cff,#1af2bf 35%,#ffd933 65%,#ff3340",
           ["0.1", "2.5", "7.5", "20+"],
         )
+      : "") +
+    (L.enabled.has("wind")
+      ? bar("Wind, km/h", "#59bfff,#bffff2 35%,#ffdb73 68%,#ff5966", [
+          "0",
+          "35",
+          "70",
+          "110+",
+        ])
       : "");
 }
 legend();
 
 // Details card
 let selected, following;
-function card(title, sub, rows) {
-  const c = $("#card");
-  c.hidden = false;
-  c.innerHTML =
+const hero = new Stage($("#hero"));
+hero.kind = null;
+function pose(kind) {
+  if (hero.kind === kind) return;
+  hero.kind = kind;
+  hero.items = [];
+  $("#hero").hidden = !kind;
+  if (kind) hero.add(kind, () => ({ x: 0, y: 0, w: hero.w, h: hero.h }));
+}
+function card(title, sub, rows, kind = null) {
+  $("#card").hidden = false;
+  pose(kind);
+  $("#details").innerHTML =
     `<h2>${esc(title)}</h2><p>${esc(sub)}</p><button class="close" aria-label="Close details">${icon(X)}</button><dl>` +
     rows
       .filter(([, v]) => v != null && v !== "" && !/NaN|undefined/.test(v))
       .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
       .join("") +
     "</dl>";
-  c.querySelector(".close").onclick = deselect;
+  $("#details .close").onclick = deselect;
 }
 function deselect() {
   selected = following = null;
@@ -227,11 +275,13 @@ const describe = {
   airports: (i) => [i.name, i.city, [["Codes", i.iata + " / " + i.icao]]],
   ports: (i) => [i.name, "Port", []],
 };
+const shape = (k, i) =>
+  k === "satellites" && i.name.startsWith("ISS") ? "station" : k;
 function select(k, item, follow) {
   deselect();
   selected = { k, item };
   following = follow && L.layers[k].every;
-  card(...describe[k](item));
+  card(...describe[k](item), shape(k, item));
   if (k === "planes" && item.callsign)
     route(item.callsign).then(async (codes) => {
       if (!codes || selected?.item.id !== item.id) return;
@@ -265,7 +315,7 @@ function refreshCard() {
   if (!now || !L.enabled.has(selected.k)) return deselect();
   selected.item = now;
   now.route = selected.route;
-  card(...describe[selected.k](now));
+  card(...describe[selected.k](now), shape(selected.k, now));
 }
 function showPlace(lat, lon, title) {
   const w = L.conditions(lat, lon);
@@ -307,7 +357,10 @@ const fold = (s) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 let cities;
-function go(lat, lon, zoom) {
+let moved = 0;
+function go(lat, lon, zoom, pace = 6) {
+  view.pace = pace;
+  moved = performance.now();
   Object.assign(view, {
     goalLat: Math.max(-89, Math.min(89, lat)),
     goalLon: lon,
@@ -325,7 +378,12 @@ $("#query").oninput = async (e) => {
     label: describe[k](item)[0],
     note: describe[k](item)[1],
     run() {
-      go(item.lat, item.lon, Math.max(view.goalZoom, 3));
+      go(
+        item.lat,
+        item.lon,
+        Math.max(view.goalZoom, k === "satellites" ? 1.5 : 7),
+        2.2,
+      );
       select(k, item, true);
     },
   }));
@@ -340,7 +398,7 @@ $("#query").oninput = async (e) => {
       label: city,
       note: country,
       run() {
-        go(lat, lon, 4);
+        go(lat, lon, 5, 2.2);
         deselect();
         showPlace(lat, lon, city);
       },
@@ -358,7 +416,6 @@ $("#query").oninput = async (e) => {
     b.onclick = () => {
       box.innerHTML = "";
       e.target.value = "";
-      setFold(true);
       found[i].run();
     };
   });
@@ -378,11 +435,11 @@ function drawLabels() {
   let used = 0;
   if (L.enabled.has("city")) {
     const boxes = [],
-      floor = 6e6 / view.zoom ** 2.2;
+      floor = 7e6 / view.zoom ** 2;
     for (const c of L.labels) {
       if (used === pool.length || c[3] < floor) break;
       const s = project((c.v ??= vec(c[1], c[2], 1.001)));
-      if (!s) continue;
+      if (!s || s[1] < 74 || s[1] > innerHeight - inset.bottom + 40) continue;
       const w = c[0].length * 6.6 + 12,
         [x, y] = s;
       if (
@@ -403,7 +460,7 @@ function drawLabels() {
 
 // Camera controls
 const zoom = (f) =>
-  (view.goalZoom = Math.max(0.45, Math.min(14, view.goalZoom * f)));
+  (view.goalZoom = Math.max(0.45, Math.min(16, view.goalZoom * f)));
 $("#plus").innerHTML = icon(Plus);
 $("#minus").innerHTML = icon(Minus);
 $("#locate").innerHTML = icon(LocateFixed);
@@ -421,7 +478,7 @@ $("#locate").onclick = () => {
   if (!navigator.geolocation) return fail();
   navigator.geolocation.getCurrentPosition(
     ({ coords: c }) => {
-      go(c.latitude, c.longitude, 4);
+      go(c.latitude, c.longitude, 5, 2.2);
       deselect();
       showPlace(c.latitude, c.longitude, "Your location");
     },
@@ -447,7 +504,6 @@ canvas.onpointerdown = (e) => {
   origin = e;
   dragged = pointers.size > 1;
   document.activeElement?.blur();
-  setFold(true);
 };
 canvas.onpointermove = (e) => {
   const prev = pointers.get(e.pointerId);
@@ -462,7 +518,7 @@ canvas.onpointermove = (e) => {
     dragged = true;
   if (dragged) {
     following = null;
-    const f = 138 / (Math.min(innerWidth, innerHeight) * view.zoom);
+    const f = 116 / (Math.min(innerWidth, innerHeight) * view.zoom);
     go(
       view.goalLat + (e.clientY - prev.clientY) * f,
       view.goalLon - (e.clientX - prev.clientX) * f,
@@ -474,7 +530,17 @@ canvas.onpointerup = (e) => {
   pointers.delete(e.pointerId);
   if (dragged) return;
   const hit = L.pick(e.clientX, e.clientY, e.pointerType === "touch" ? 24 : 14);
-  if (hit) return select(hit.k, hit.item, false);
+  if (hit) {
+    // Fly to moving things and stay with them.
+    const moving = L.layers[hit.k].every && hit.k !== "clouds";
+    if (moving)
+      go(
+        ...geo(where(hit.item)),
+        Math.max(view.goalZoom, hit.k === "satellites" ? 1.5 : 5),
+        2.6,
+      );
+    return select(hit.k, hit.item, moving);
+  }
   deselect();
   const at = unproject(e.clientX, e.clientY);
   if (at) showPlace(...at);
@@ -504,33 +570,50 @@ document.onkeydown = (e) => {
 };
 
 // Layout
-const narrow = matchMedia("(max-width: 720px)");
-function setFold(folded) {
-  $("#panel").classList.toggle("folded", folded && narrow.matches);
-  $("#fold").setAttribute("aria-expanded", String(!folded));
-}
-$("#fold").onclick = () => setFold(!$("#panel").classList.contains("folded"));
 function layout() {
-  inset.left = narrow.matches ? 0 : 336;
-  setFold(true);
+  const dock = $("#dock"),
+    w = Math.max($("#tiles").scrollWidth, 1);
+  stage.resize(w, dock.clientHeight);
+  hero.resize($("#hero").clientWidth || 288, $("#hero").clientHeight || 130);
+  inset.top = innerWidth < 720 ? 64 : 34;
+  inset.bottom = $("footer").offsetHeight - 10;
   resize();
 }
 addEventListener("resize", layout);
+document.fonts?.ready.then(layout);
 layout();
 
 let last = performance.now(),
-  slow = 0;
+  slow = 0,
+  drawn = 0;
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.4);
   last = now;
   L.update(dt);
-  if (following && selected) go(...geo(where(selected.item)));
+  if (following && selected) go(...geo(where(selected.item)), 0, view.pace);
+  else if (
+    !still.matches &&
+    !selected &&
+    view.goalZoom < 1.6 &&
+    !pointers.size &&
+    now - moved > 5000
+  )
+    view.goalLon += dt * 1.1;
   render(dt);
   drawLabels();
+  const at =
+    selected && selected.k !== "place" && project(where(selected.item));
+  $("#ring").hidden = !at;
+  if (at) $("#ring").style.transform = `translate(${at[0]}px,${at[1]}px)`;
+  if (now - drawn > 32) {
+    const step = Math.min((now - drawn) / 1000, 0.1);
+    drawn = now;
+    stage.render(step, still.matches);
+    if (hero.kind && !$("#card").hidden) hero.render(step, still.matches);
+  }
   if (now > slow) {
     slow = now + 1000;
-    $("#clock").textContent =
-      new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC";
+    $("#clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
     status();
     refreshCard();
   }

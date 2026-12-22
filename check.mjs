@@ -25,41 +25,48 @@ async function open(layers, live) {
       p.errors.push(m.text());
   });
   await p.route(/^https:/, (r) => r.abort());
-  await p.route("**/planes/**", (r) =>
-    live
-      ? r.fulfill(
-          json({
-            ac: [
-              {
-                hex: "a1",
-                flight: "TST1 ",
-                lat: 30,
-                lon: -40,
-                alt_baro: 35000,
-                gs: 450,
-                track: 90,
-                seen_pos: 1,
-              },
-              {
-                hex: "a2",
-                flight: "OLD1",
-                lat: 31,
-                lon: -40,
-                alt_baro: 35000,
-                seen_pos: 600,
-              },
-              {
-                hex: "a3",
-                flight: "GND1",
-                lat: 32,
-                lon: -40,
-                alt_baro: "ground",
-                seen_pos: 1,
-              },
-            ],
-          }),
-        )
-      : r.fulfill({ status: 502 }),
+  // Rows as the relay sends them.
+  const plane = (id, age) => [
+    id,
+    id.toUpperCase(),
+    "TEST JET",
+    "N1",
+    30,
+    -40,
+    35000,
+    450,
+    90,
+    0,
+    now - age,
+    "",
+  ];
+  await p.route("**/relay/**", (r) =>
+    !live
+      ? r.fulfill({ status: 502 })
+      : r.request().url().includes("/planes")
+        ? r.fulfill(
+            json({ now, items: [plane("tst1", 1000), plane("old1", 600000)] }),
+          )
+        : r.fulfill(
+            json({
+              now,
+              items: [
+                [
+                  9,
+                  10,
+                  -30,
+                  14,
+                  90,
+                  90,
+                  now,
+                  80,
+                  "FAR TANKER",
+                  "ROTTERDAM",
+                  12,
+                ],
+              ],
+            }),
+          ),
   );
   if (live) {
     await p.route("**/ais/v1/vessels", (r) =>
@@ -87,12 +94,12 @@ async function open(layers, live) {
   await p.waitForSelector("#loading.done", { state: "attached" });
   return p;
 }
-const row = (p, k) => p.locator(`.layer:has([data-layer=${k}]) small`);
+const tile = (p, k) => p.locator(`[data-layer=${k}]`);
 const until = (p, k, text) =>
   p.waitForFunction(
     ([k, text]) =>
       document
-        .querySelector(`.layer:has([data-layer=${k}]) small`)
+        .querySelector(`[data-layer=${k}] small`)
         .textContent.includes(text),
     [k, text],
   );
@@ -101,24 +108,35 @@ async function working() {
     ["planes", "ships", "airports", "ports", "rail", "city", "daynight"],
     true,
   );
-  // Old fixes, aircraft on the ground and passenger ships are left out.
-  await until(p, "planes", "1 airborne");
-  await until(p, "ships", "1 ships");
-  await until(p, "airports", "with scheduled flights");
-  await p.fill("#query", "test cargo");
-  await p.click("#results button");
+  // Old fixes and passenger ships are left out; relay and Baltic ships merge.
+  await until(p, "planes", "1");
+  await until(p, "ships", "2");
+  await until(p, "airports", "3,");
+  await tile(p, "ships").hover();
   assert.match(
-    await p.innerText("#card"),
-    /TEST CARGO[\s\S]*Cargo ship[\s\S]*5 m/,
+    await p.innerText("#status"),
+    /2 cargo ships and tankers, updated/,
   );
+  for (const [query, want] of [
+    ["test cargo", /TEST CARGO[\s\S]*Cargo ship[\s\S]*5 m/],
+    ["far tanker", /FAR TANKER[\s\S]*Tanker[\s\S]*ROTTERDAM/],
+    ["tst1", /TST1[\s\S]*TEST JET[\s\S]*35,000 ft/],
+  ]) {
+    await p.fill("#query", query);
+    await p.click("#results button");
+    assert.match(await p.innerText("#details"), want);
+    assert.ok(await p.isVisible("#hero"));
+  }
+  await p.evaluate(() => document.activeElement.blur());
   await p.keyboard.press("Escape");
   assert.equal(await p.isVisible("#card"), false);
   await p.fill("#query", "Tokyo");
   await p.click("#results button");
-  assert.match(await p.innerText("#card"), /Tokyo/);
+  assert.match(await p.innerText("#details"), /Tokyo/);
+  assert.equal(await p.isVisible("#hero"), false);
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.click("#fold");
-  assert.ok(await p.isVisible("#layers"));
+  await tile(p, "daynight").click();
+  assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
   assert.deepEqual(p.errors, []);
 }
 async function offline() {
@@ -133,9 +151,9 @@ async function offline() {
     "clouds",
   ];
   const p = await open(keys, false);
-  for (const k of keys) await until(p, k, "No live data");
-  await p.uncheck("[data-layer=ships]");
-  assert.equal(await row(p, "ships").textContent(), "");
+  for (const k of keys) await until(p, k, "Offline");
+  await tile(p, "ships").click();
+  assert.equal(await tile(p, "ships").locator("small").textContent(), "");
   assert.deepEqual(p.errors, []);
 }
 try {

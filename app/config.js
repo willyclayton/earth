@@ -1,3 +1,3 @@
-// Address of the deployed relay/worker.js, without a trailing slash.
-// Airplanes stay off on the public site until this is set.
-export const PLANES_RELAY = import.meta.env.DEV ? "/planes" : "";
+// Address of the deployed relay (see relay/), without a trailing slash.
+// Until it is set, the public site has no airplanes and only Baltic ships.
+export const RELAY = import.meta.env.DEV ? "/relay" : "";

@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "vite",
+    "relay": "npm --prefix relay run dev",
     "build": "vite build && node -e \"require('node:fs').copyFileSync('dist/index.html','index.html')\"",
     "preview": "vite preview",
     "test": "node check.mjs"
@@ -23,6 +24,7 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "astronomy-engine": "^2.1.19",
+    "jsfive": "^0.4.2",
     "lucide": "^1.95.0",
     "satellite.js": "^6.0.2",
     "three": "^0.188.0"

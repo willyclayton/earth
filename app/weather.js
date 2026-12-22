@@ -3,6 +3,7 @@ const BUCKET = "https://noaa-gfs-bdp-pds.s3.amazonaws.com/";
 const HOUR = 3600000;
 const FIELDS = {
   temperature: "TMP:2 m above ground",
+  skin: "TMP:surface",
   u: "UGRD:10 m above ground",
   v: "VGRD:10 m above ground",
   rain: "PRATE:surface",
@@ -144,4 +145,35 @@ export function radarAt({ nx, ny, north, west, step, values }, lat, lon) {
   if (x < 0 || y < 0 || x >= nx || y >= ny) return null;
   const v = values[y * nx + x];
   return v < 0 ? null : v;
+}
+
+// Newest satellite cloud image. Usually 35 to 95 minutes old.
+export async function satelliteClouds(maxTexture) {
+  const bucket = "https://noaa-gmgsi-pds.s3.amazonaws.com/";
+  for (let back = 0; back < 4; back++) {
+    const t = Math.floor(Date.now() / HOUR - back) * HOUR,
+      iso = new Date(t).toISOString();
+    const r = await fetch(
+      `${bucket}?prefix=GMGSI_LW/${iso.slice(0, 13).replace(/[-T]/g, "/")}/`,
+      { signal: AbortSignal.timeout(20000) },
+    );
+    if (!r.ok) throw Error("NOAA satellite mosaic returned " + r.status);
+    const key = [...(await r.text()).matchAll(/<Key>([^<]+)/g)].at(-1)?.[1];
+    if (!key) continue;
+    const w = new Worker(new URL("./clouds.worker.js", import.meta.url), {
+      type: "module",
+    });
+    try {
+      const image = await new Promise((resolve, reject) => {
+        w.onmessage = (e) =>
+          e.data.error ? reject(Error(e.data.error)) : resolve(e.data);
+        w.onerror = () => reject(Error("Cloud decoding failed"));
+        w.postMessage({ url: bucket + key, stride: maxTexture < 5000 ? 2 : 1 });
+      });
+      return { ...image, time: t };
+    } finally {
+      w.terminate();
+    }
+  }
+  throw Error("No recent satellite image");
 }

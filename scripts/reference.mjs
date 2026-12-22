@@ -130,3 +130,31 @@ save(
     )
   ).features.map((f) => [f.properties.Type, lines([f], 0.03)]),
 );
+
+// Aircraft sweep: circles of 250 nautical miles covering the globe, weighted by
+// nearby airports so the relay starts with the busiest airspace.
+{
+  const { readFileSync } = await import("node:fs");
+  const airports = JSON.parse(readFileSync(out + "airports.json")),
+    D = Math.PI / 180,
+    tiles = [];
+  const rows = Math.round(150 / 6.2);
+  for (let i = 0; i <= rows; i++) {
+    const lat = -70 + (i * 150) / rows,
+      n = Math.max(3, Math.ceil((360 * Math.cos(lat * D)) / 7));
+    for (let j = 0; j < n; j++) {
+      const lon = -180 + ((j + (i % 2) / 2) * 360) / n;
+      let w = 0;
+      for (const a of airports)
+        if (
+          Math.sin(lat * D) * Math.sin(a[4] * D) +
+            Math.cos(lat * D) * Math.cos(a[4] * D) * Math.cos((lon - a[5]) * D) >
+          Math.cos(4.2 * D)
+        )
+          w += a[6] ? 12 : 2;
+      tiles.push([Math.round(lat * 10) / 10, Math.round(lon * 10) / 10, w]);
+    }
+  }
+  writeFileSync("relay/tiles.json", JSON.stringify(tiles));
+  console.log("tiles", tiles.length, "with airports", tiles.filter((t) => t[2]).length);
+}
