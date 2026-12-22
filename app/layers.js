@@ -477,7 +477,7 @@ const wind = {
       fragmentShader: `uniform float shown;varying float f;varying float k;void main(){
  vec3 c=mix(vec3(.35,.75,1.),vec3(.75,1.,.95),smoothstep(3.,10.,k));
  c=mix(c,vec3(1.,.86,.45),smoothstep(12.,19.,k));c=mix(c,vec3(1.,.35,.4),smoothstep(20.,30.,k));
- gl_FragColor=vec4(c,f*shown*(.35+.5*smoothstep(1.,12.,k)));}`,
+ gl_FragColor=vec4(c,clamp(f,0.,1.)*shown*(.35+.5*smoothstep(1.,12.,k)));}`,
     }),
   ),
 };

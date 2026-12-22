@@ -133,7 +133,7 @@ function status() {
     s = L.state[focus];
   let text = "Off";
   if (L.enabled.has(focus)) {
-    if (s?.error) text = "No live data: " + s.error + ". Trying again.";
+    if (s?.error) text = "No live data: " + s.error + ". Trying again";
     else if (!s?.text) text = "Loading";
     else {
       text = (s.n != null ? number(s.n) + " " : "") + s.text;

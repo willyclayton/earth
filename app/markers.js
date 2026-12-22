@@ -128,9 +128,9 @@ export class Markers {
           side: T.DoubleSide,
           ...BRIGHTEST,
           vertexShader: `attribute vec3 from;attribute vec3 dir;attribute vec4 motion;
- uniform float reach,cap,wide,close;varying float t;varying float s;varying float age;${MOVE}
+ uniform float reach,cap,wide,close;varying float vt;varying float vs;varying float vage;${MOVE}
  void main(){
- t=position.y;s=position.x;age=fresh(motion);
+ float t=position.y,s=position.x;vt=t;vs=s;vage=fresh(motion);
  float a=along(motion);
  vec3 head=travel(from,dir,a);
  float px=pixel*distance(cameraPosition,head);
@@ -140,8 +140,10 @@ export class Markers {
  vec3 side=normalize(cross(ahead,p));
  p+=side*s*px*wide*(.35+${trail.wake ? "t*4.*(.3+close)" : ".65*(1.-t)"});
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-          fragmentShader: `uniform vec3 tint;uniform float shown,power;varying float t;varying float s;varying float age;
+          fragmentShader: `uniform vec3 tint;uniform float shown,power;varying float vt;varying float vs;varying float vage;
  void main(){
+ // Antialiasing can push these past their range on very thin triangles.
+ float t=clamp(vt,0.,1.),s=clamp(vs,-1.,1.),age=clamp(vage,0.,1.);
  float a=(1.-t)*(1.-t)*${trail.wake ? "(.25+.75*smoothstep(.45,.95,abs(s)))" : "(1.-abs(s)*.8)"};
  gl_FragColor=vec4(mix(tint,vec3(1.),.35*(1.-t)),1.)*a*age*shown*power*${trail.wake ? ".55" : ".8"};}`,
         }),
@@ -190,7 +192,7 @@ export class Markers {
  float key=max(dot(N,L),0.),fill=.5+.5*dot(N,u);
  vec3 lit=c*(vec3(1.,.96,.88)*key*mix(.35,.95,day)+vec3(.42,.52,.68)*fill*mix(.75,.6,day)+.08);
  lit+=vec3(.45,.7,1.)*pow(1.-max(dot(N,V),0.),3.)*.35;
- gl_FragColor=vec4(min(lit,.96)+c*g*.9,shown*(.35+.65*age));}`,
+ gl_FragColor=vec4(min(lit,.96)+clamp(c*g,0.,1.)*.9,clamp(shown*(.35+.65*age),0.,1.));}`,
         }),
       );
       this.solid.frustumCulled = false;
@@ -277,7 +279,7 @@ export class Markers {
     if (!this.group.visible) return;
     // Thousands of lights at once need to be small and calm.
     const calm = T.MathUtils.smoothstep(view.zoom, 0.9, 3),
-      crowd = this.items.length > 1500 ? 1 : 0;
+      crowd = this.items.length > 1500 || this.trail?.wake ? 1 : 0;
     this.uniforms.size.value =
       this.dot *
       (0.8 + 0.2 * Math.min(4, view.zoom)) *
@@ -383,7 +385,7 @@ export function arc(a, b, color) {
       depthWrite: false,
       vertexShader: `attribute float t;varying float k;void main(){k=t;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `uniform vec3 tint;uniform float time;varying float k;
- void main(){float p=fract(k*3.-time*.35);gl_FragColor=vec4(mix(tint,vec3(1.),p*p*p),.35+.65*p*p*p);}`,
+ void main(){float p=fract(clamp(k,0.,1.)*3.-time*.35);gl_FragColor=vec4(mix(tint,vec3(1.),p*p*p),.35+.65*p*p*p);}`,
     }),
   );
   o.renderOrder = 2;
