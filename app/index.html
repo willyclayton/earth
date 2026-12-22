@@ -6,157 +6,51 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#03060b" />
+    <meta name="theme-color" content="#05080d" />
     <title>Earth Machine</title>
     <meta
       name="description"
-      content="One planet. A million things happening right now. Explore an interactive Earth in 3D."
+      content="Aircraft, ships, trains, satellites and current weather on one globe."
     />
     <link rel="icon" href="/logo.svg" />
   </head>
   <body>
     <canvas
       id="space"
-      aria-label="Earth in 3D. Drag to orbit, scroll or pinch to zoom."
+      aria-label="Globe. Drag to turn, scroll or pinch to zoom, select a marker or place for details."
     ></canvas>
+    <div id="labels" aria-hidden="true"></div>
     <div id="loading">
-      <img src="/logo.svg" width="48" alt="" />EARTH MACHINE<small
-        >One planet. A million things happening right now.</small
-      >
+      <img src="/logo.svg" width="40" alt="" /><small>Loading the map</small>
     </div>
-    <main>
+    <section id="panel">
       <header>
-        <div class="brand"><img src="/logo.svg" alt="" />EARTH MACHINE</div>
-        <div class="clock">
-          <button id="live" title="Return to live time"></button
-          ><span id="date"></span><span id="clock"></span> UTC
-        </div>
-        <div class="tools">
-          <button
-            data-panel="Search"
-            data-icon="Search"
-            title="Search locations (/)"
-          ></button
-          ><button
-            data-panel="Settings"
-            data-icon="Settings2"
-            title="Settings"
-          ></button
-          ><i></i
-          ><button
-            id="full"
-            data-icon="Maximize"
-            title="Fullscreen (F)"
-          ></button>
-        </div>
-      </header>
-      <nav class="rail glass"></nav>
-      <section class="view">
-        <button id="north" title="Return to initial view">
-          <span>N</span
-          ><svg viewBox="-25 -25 50 50">
-            <circle
-              r="22"
-              fill="none"
-              stroke="#98abc477"
-              stroke-dasharray="1 3.32"
-              stroke-width="3"
-            />
-            <path d="M0 -17 5 3 0 0 -5 3Z" fill="var(--cyan)" />
-            <path d="M0 17 5 3 0 0 -5 3Z" fill="#b1beca" />
-          </svg>
+        <img src="/logo.svg" width="26" alt="" />
+        <h1>Earth Machine</h1>
+        <button id="fold" aria-expanded="true" aria-controls="layers">
+          Layers
         </button>
-        <div class="glass zoom">
-          <button id="plus" data-icon="Plus" title="Zoom in"></button><i></i
-          ><button id="minus" data-icon="Minus" title="Zoom out"></button>
-        </div>
-        <button
-          id="locate"
-          title="Find my location"
-          data-icon="LocateFixed"
-          class="glass"
-        ></button>
-      </section>
-      <aside hidden class="glass">
-        <div class="panelhead">
-          <h2></h2>
-          <button id="close" data-icon="X" title="Close"></button>
-        </div>
-        <div id="content"></div>
-      </aside>
-      <section id="info" hidden class="glass"></section>
-      <footer>
-        <div class="above">
-          <div class="position">
-            <div><b data-icon="Scan"></b><span id="coords"></span></div>
-            <div><b data-icon="Mountain"></b><span id="alt"></span></div>
-          </div>
-          <div class="mode glass">
-            <button
-              id="prev"
-              data-icon="ChevronLeft"
-              title="Previous mode"
-            ></button
-            ><i></i><button data-panel="Cinematic modes" id="mode"></button
-            ><i></i
-            ><button
-              id="next"
-              data-icon="ChevronRight"
-              title="Next mode"
-            ></button>
-          </div>
-          <div class="actions">
-            <button class="glass" id="auto">
-              <b data-icon="Orbit"></b><span>Autopilot</span></button
-            ><button
-              class="glass"
-              id="hide"
-              data-icon="EyeOff"
-              title="Hide interface (H)"
-            ></button>
-          </div>
-        </div>
-        <div class="transport">
-          <div class="playback">
-            <button id="back" data-icon="Rewind" title="Reverse time"></button
-            ><button id="pause" title="Pause (Space)"></button
-            ><button
-              id="forward"
-              data-icon="FastForward"
-              title="Fast forward"
-            ></button>
-            <button data-panel="Playback speed" id="speed"></button>
-          </div>
-          <div id="ruler">
-            <div id="ticks"></div>
-            <div id="needle"></div>
-            <input
-              type="range"
-              min="0"
-              max="86400"
-              id="scrub"
-              aria-label="Timeline in UTC"
-            />
-          </div>
-          <button
-            data-panel="Time machine"
-            id="calendar"
-            title="Time machine"
-            data-icon="CalendarDays"
-          ></button>
-          <button id="now" title="Return to live time">
-            <span></span>Live
-          </button>
-        </div>
-      </footer>
-    </main>
-    <button
-      hidden
-      class="glass"
-      id="show"
-      data-icon="Eye"
-      title="Show interface (H)"
-    ></button>
+      </header>
+      <div id="search">
+        <input
+          id="query"
+          type="search"
+          placeholder="Find a city, flight, ship or train"
+          aria-label="Find a city, flight, ship or train"
+          autocomplete="off"
+        />
+        <div id="results"></div>
+      </div>
+      <div id="layers"></div>
+    </section>
+    <time id="clock"></time>
+    <div id="zoom">
+      <button id="plus" aria-label="Zoom in"></button>
+      <button id="minus" aria-label="Zoom out"></button>
+      <button id="locate" aria-label="Go to my location"></button>
+    </div>
+    <section id="legend"></section>
+    <section id="card" hidden aria-live="polite"></section>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

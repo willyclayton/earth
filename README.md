@@ -1,33 +1,47 @@
 # Earth Machine
 
-One planet. A million things happening right now.
-
-A standalone Three.js / WebGL 2 Earth explorer. Use a recent browser with hardware acceleration and Node 22.12+.
+Aircraft, ships, trains, satellites and current weather on one 3D globe. Nothing is simulated: if a feed is down, its layer says so and shows nothing.
 
 ```sh
 npm ci
 npm run dev -- --port 3000
+npm test        # with the dev server running; feeds are replaced with fixtures
+npm run build   # writes dist/ and index.html, commit both
 ```
 
-GitHub Pages serves the repository root on main. Edit the source in `app/`, run `npm run build`, then commit both the generated root `index.html` and `dist/`. Production URLs use `/earth/dist/`. With the development server running, `npm test` exercises the UI in headless Chromium with external feeds blocked. Override `CHROMIUM` (default /usr/bin/chromium), `URL`, and optionally `SNAP` (existing screenshot directory) as needed.
+Behind an HTTP proxy, start the dev server with `NODE_USE_ENV_PROXY=1`. GitHub Pages serves the repository root on `main`. Use a browser with WebGL 2.
 
-## Explore
+## Layers and sources
 
-Drag to orbit, scroll or pinch to zoom. Use the compass to reset. Press Space to pause, the arrow keys to switch modes, / to search, H to hide controls or F to enter fullscreen. City search works offline and also accepts decimal latitude, longitude. Use the left toolbar for layers, statistics, tracking, interior views and experiments. Select a marker to track it and drag to release.
+| Layer                     | Source                                                                                                  | Updates                                 | Limits                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Airplanes                 | [adsb.fi](https://github.com/adsbfi/opendata) ADS-B                                                     | about every 18 s                        | Within about 1,200 km of the map center. Gaps over oceans and remote land. Needs the relay below |
+| Cargo ships               | [Fintraffic](https://www.digitraffic.fi/en/marine-traffic/) AIS                                         | 1 min                                   | Baltic Sea only. Cargo ships and tankers                                                         |
+| Trains                    | [Amtraker](https://amtraker.com) and [Fintraffic](https://www.digitraffic.fi/en/railway-traffic/)       | 1 min                                   | Amtrak, VIA Rail, Brightline and Finland                                                         |
+| Satellites and ISS        | [CelesTrak](https://celestrak.org) orbits, SGP4                                                         | Position every second, orbits every 2 h | Stations, bright objects and weather satellites                                                  |
+| Temperature, wind, clouds | [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) 0.25°                                       | Hourly                                  | Model values for the nearest hour, not measurements                                              |
+| Precipitation             | [NOAA MRMS](https://registry.opendata.aws/noaa-mrms-pds/) radar over the lower 48 states, GFS elsewhere | 4 min, hourly                           | Snow or rain type always comes from GFS                                                          |
+| Storms                    | [NASA EONET](https://eonet.gsfc.nasa.gov)                                                               | Hourly                                  | Position of the latest advisory                                                                  |
+| Airports                  | [OurAirports](https://ourairports.com/data/)                                                            | Snapshot                                | Airports with scheduled service                                                                  |
+| Flight routes             | [VRS standing data](https://github.com/vradarserver/standing-data)                                      | On selection                            | The usual route for a callsign, hidden when the aircraft is not near it                          |
+| Ports, rail lines, labels | [Natural Earth](https://www.naturalearthdata.com)                                                       | Snapshot                                | Generalized reference map                                                                        |
+| Shipping lanes            | [Benden 2022](https://doi.org/10.5281/zenodo.6361763), from a 2012 CIA map                              | Snapshot                                | Typical lanes, not current traffic                                                               |
+| Day and night             | [Astronomy Engine](https://github.com/cosinekitty/astronomy)                                            | 5 s                                     | City lights are a fixed image                                                                    |
 
-The clock starts at current UTC with art-directed lighting. Enable **Solar time lighting** in Settings or scrub the timeline for astronomical sunlight. The clock's Live indicator refers to time only. The calendar provides preset replays that can exceed the normal 10,000× speed range. Autopilot loops through eight captioned viewpoints.
+Positions older than 1 minute (aircraft) or 20 minutes (ships, trains) are dropped. Aircraft and ships move along their last reported course between updates, for at most 60 and 90 seconds. Wind streaks follow the real wind field but run faster than real time.
 
-## Accuracy and limitations
+Run `node scripts/reference.mjs` to refresh the snapshots.
 
-- The Sun and Moon use geocentric vectors of date and Greenwich sidereal time from [Astronomy Engine](https://github.com/cosinekitty/astronomy). Moon distance is to scale, so it is small and often outside the view. Lighting, atmosphere, eclipse shading, relief, cloud motion and seasonal effects are shader approximations. The cloud layer is texture-based. Zoom is limited to global maps.
-- [USGS earthquakes](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php) cover M2.5+ over a day. [NASA EONET](https://eonet.gsfc.nasa.gov/docs/v3) provides up to 200 open fire events with point locations, including prescribed burns. Fire dates in the panel refer to the latest event geometry. These windows are independent of the timeline. Scrubbing hides markers newer than the chosen date. There is no historical archive.
-- [CelesTrak](https://celestrak.org/NORAD/elements/) stations elements and satellite.js SGP4 drive the ISS model. Positions away from the element epoch can be very inaccurate. The model and markers are enlarged for visibility.
-- The app bundles snapshots and requests updates directly from these providers when their layers or statistics are used. Network policy, service availability and CORS can prevent updates. The panel shows source and UTC dates. The reference estimates in Earth’s pulse are illustrative constants.
-- Other overlays are demonstrations, including synthetic wind, weather, currents, orbital particles, traffic, connectivity, population and migration. Route lines and event paths are schematic. Hurricane Ian is a simplified reconstruction. Experiments are visual approximations, unsuitable for forecasting. There are no paid feeds or API keys.
+## Airplanes on the public site
 
-## Assets and attribution
+No free aircraft feed can be read straight from a browser, so `relay/worker.js` passes the data through a Cloudflare Worker:
 
-- [Solar System Scope textures](https://www.solarsystemscope.com/textures/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Earth day, night, clouds, specular, Moon and Milky Way. Includes resampled versions, grayscale conversion and custom shader treatments.
-- [Natural Earth](https://www.naturalearthdata.com/), gray shaded relief with ocean bottom, resampled. [Earth elevation texture](https://github.com/turban/webgl-earth/tree/master/images) from the WebGL Earth example.
-- [GeoNames](https://www.geonames.org/) cities via [cities.json](https://github.com/lutangar/cities.json) filtered by names from [world-cities](https://github.com/datasets/world-cities), rounded coordinates, CC BY 4.0.
-- Geist and IBM Plex Mono through Fontsource (SIL Open Font License). Lucide icons (ISC).
+1. `cd relay && npx wrangler deploy`
+2. Put the address it prints in `app/config.js`.
+3. `npm run build`, then commit.
+
+The dev server runs the relay itself. adsb.fi data is for personal, non-commercial use, at one request per second.
+
+## Attribution
+
+Earth, night and star textures: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0, adapted. Elevation: [WebGL Earth example](https://github.com/turban/webgl-earth). Shipping lanes: P. Benden, CC BY 4.0, simplified. City search: [GeoNames](https://www.geonames.org/) via [cities.json](https://github.com/lutangar/cities.json), CC BY 4.0. Fonts: Geist and IBM Plex Mono, SIL OFL. Icons: Lucide, ISC.
