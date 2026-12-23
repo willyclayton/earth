@@ -252,7 +252,7 @@ export class Markers {
     this.gathered = 0;
   }
   // Only what is around the middle of the view gets a full 3D model.
-  gather() {
+  gather(reserved) {
     this.gathered = performance.now();
     const middle = vec(view.lat, view.lon),
       reach = Math.cos(Math.min(1.1, 2.6 / view.zoom)),
@@ -262,8 +262,31 @@ export class Markers {
       const c = it.pos.dot(middle) / it.pos.length();
       if (c > reach) list.push([c, it]);
     }
-    if (list.length > max)
-      list = list.sort((a, b) => b[0] - a[0]).slice(0, max);
+    // Keep the tracked object first. In dense areas, leave a point for the
+    // rest until the camera is close enough for separate silhouettes.
+    const priority = view.tracked;
+    list.sort((a, b) =>
+      a[1] === priority ? -1 : b[1] === priority ? 1 : b[0] - a[0],
+    );
+    const visible = [];
+    for (const pair of list) {
+      const xy = project(where(pair[1]));
+      if (!xy) continue;
+      const [x, y] = xy;
+      const r = this.solid.material.uniforms.scale.value * 0.58;
+      if (
+        pair[1] !== priority &&
+        reserved.some(
+          ([cx, cy, cr]) => (x - cx) ** 2 + (y - cy) ** 2 < (r + cr) ** 2,
+        )
+      )
+        continue;
+      reserved.push([x, y, r]);
+      visible.push(pair);
+      if (visible.length === max) break;
+    }
+    list = visible;
+    this.models = list.map((pair) => pair[1]);
     const { from, dir, motion } = this.solid.geometry.attributes;
     list.forEach(([, it], i) => {
       it.pos.toArray(from.array, i * 3);
@@ -273,7 +296,7 @@ export class Markers {
     for (const a of [from, dir, motion]) a.needsUpdate = true;
     this.solid.geometry.instanceCount = list.length;
   }
-  update(on, dt) {
+  update(on, dt, reserved, redraw) {
     this.shown.value += (on - this.shown.value) * (1 - Math.exp(-dt * 5));
     this.group.visible = this.shown.value > 0.01;
     if (!this.group.visible) return;
@@ -289,9 +312,8 @@ export class Markers {
     this.close.value = T.MathUtils.smoothstep(view.zoom, 1.7, 2.8);
     this.solid.visible = this.close.value > 0.01;
     this.solid.material.uniforms.scale.value =
-      this.size * (0.55 + 0.45 * T.MathUtils.smoothstep(view.zoom, 3, 10));
-    if (this.solid.visible && performance.now() - this.gathered > 350)
-      this.gather();
+      this.size * (0.44 + 0.56 * T.MathUtils.smoothstep(view.zoom, 3, 14));
+    if (this.solid.visible && redraw) this.gather(reserved);
   }
   pick(x, y, reach) {
     let best = reach,

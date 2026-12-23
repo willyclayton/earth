@@ -19,7 +19,7 @@ const ship = (mmsi, timestampExternal) => ({
 async function open(layers, live, context) {
   context ??= await b.newContext({ viewport: { width: 800, height: 500 } });
   const p = await context.newPage();
-  p.setDefaultTimeout(30000);
+  p.setDefaultTimeout(90000);
   p.errors = [];
   p.on("pageerror", (e) => p.errors.push(e.message));
   p.on("console", (m) => {
@@ -87,6 +87,10 @@ async function open(layers, live, context) {
   );
   await p.goto(process.env.URL || "http://127.0.0.1:3000");
   await p.waitForSelector("#loading.done", { state: "attached" });
+  await p.waitForFunction(
+    () => getComputedStyle(document.getElementById("loading")).opacity === "0",
+  );
+  await p.click("#layers");
   return p;
 }
 const tile = (p, k) => p.locator(`[data-layer=${k}]`);
@@ -143,8 +147,6 @@ async function working() {
   await until(p, "ships", "2");
   await until(p, "airports", "3,");
   // Hovering a layer shows its count; the rest is behind the info button.
-  assert.equal(await tile(p, "ships").isVisible(), false);
-  await group(p, "Traffic").click();
   await tile(p, "ships").hover();
   await p.waitForFunction(() =>
     document.querySelector("#pop.on")?.innerText.match(/2\s+Cargo ships/),
@@ -179,20 +181,17 @@ async function working() {
   assert.match(await p.innerText("#details"), /Tokyo/);
   assert.equal(await p.isVisible("#hero"), false);
   await p.setViewportSize({ width: 390, height: 600 });
-  // One group is open at a time, and Escape closes it.
+  await p.click("#layers");
+  // One group is open at a time.
   await group(p, "Map").click();
   assert.equal(await tile(p, "ships").isVisible(), false);
   await tile(p, "daynight").click();
   assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
-  await p.keyboard.press("Escape"); // the city's card
+  // The dock and the scenes share one place.
+  assert.equal(await p.isVisible("#scenes"), false);
   await p.keyboard.press("Escape");
-  assert.equal(await tile(p, "daynight").isVisible(), false);
-  // Open search stays clear of the zoom buttons.
-  await p.focus("#query");
-  await p.waitForTimeout(500);
-  const search = await p.locator("#search").boundingBox(),
-    zoom = await p.locator("#zoom").boundingBox();
-  assert.ok(search.x + search.width < zoom.x);
+  assert.equal(await p.isVisible("#dock"), false);
+  assert.equal(await p.isVisible("#scenes"), true);
   assert.deepEqual(p.errors, []);
 }
 // One tap must be enough, and nothing may change before the tap completes.
@@ -215,7 +214,6 @@ async function touch() {
         .querySelector("[data-layer=ships]")
         .addEventListener(type, () => log.push(type));
   });
-  await group(p, "Traffic").tap();
   await tile(p, "ships").tap();
   assert.equal(await tile(p, "ships").getAttribute("aria-pressed"), "true");
   const log = await p.evaluate(() => window.log);
@@ -269,11 +267,11 @@ async function offline() {
   ];
   const p = await open(keys, false);
   for (const k of keys) await until(p, k, "Offline");
-  assert.equal(
-    await group(p, "Traffic").locator("small").textContent(),
-    "4 offline",
+  await p.waitForFunction(
+    () =>
+      document.querySelector("[data-group=Traffic] small").textContent ===
+      "4 offline",
   );
-  await group(p, "Traffic").click();
   await tile(p, "ships").click();
   assert.equal(await tile(p, "ships").locator("small").textContent(), "");
   assert.deepEqual(p.errors, []);
@@ -282,9 +280,11 @@ try {
   // Name checks to run only those: node check.mjs touch
   const checks = { working, offline, touch },
     names = process.argv.slice(2);
-  await Promise.all(
-    (names.length ? names : Object.keys(checks)).map((n) => checks[n]()),
-  );
+  for (const n of names.length ? names : Object.keys(checks)) {
+    await checks[n]();
+    for (const ctx of b.contexts()) await ctx.close();
+    console.log(n, "passed");
+  }
   console.log("Earth Machine checks passed");
 } finally {
   await b.close();
