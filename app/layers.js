@@ -352,7 +352,7 @@ const load = {
   },
   async city() {
     labels = await reference("labels");
-    return { n: labels.length, text: "named cities, with night lights" };
+    return { text: "Night lights, with names when zoomed in" };
   },
   async daynight() {
     return { text: "Sunlight as it falls right now" };

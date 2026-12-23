@@ -65,6 +65,7 @@ function nextCircle(turn) {
 async function sweep() {
   // Unvisited circles count as a minute old, so they never crowd out busy ones.
   for (const c of circles) c.at ||= Date.now() - MINUTE;
+  let failures = 0;
   for (
     let turn = 0;
     Date.now() - planesWanted < 15000 && !document.hidden;
@@ -90,10 +91,14 @@ async function sweep() {
           flying.set(plane.id, plane);
       }
       planeError = null;
+      failures = 0;
     } catch (e) {
       circle.at = before;
-      planeError = e;
-      pause = 5000;
+      // One busy answer only means that other people are watching too. Waiting a
+      // varying time keeps visitors from asking in step.
+      if (++failures > 3) planeError = e;
+      pause = 1500 + Math.random() * 1500 * failures;
+      if (failures > 6) pause = 15000;
     }
     await new Promise((r) =>
       setTimeout(r, Math.max(50, started + pause - Date.now())),
@@ -135,7 +140,7 @@ export async function planes(view) {
   planesWanted = Date.now();
   sweeping ??= sweep().finally(() => (sweeping = null));
   // Give the first answers a moment to arrive.
-  for (let i = 0; i < 40 && !flying.size && !planeError; i++)
+  for (let i = 0; i < 90 && !flying.size && !planeError; i++)
     await new Promise((r) => setTimeout(r, 200));
   for (const [id, p] of flying)
     if (Date.now() - p.time > PLANE_LIFE) flying.delete(id);

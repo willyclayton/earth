@@ -13,8 +13,8 @@
       content="Aircraft, ships, trains, satellites and current weather on one globe."
     />
     <link rel="icon" href="/earth/dist/logo.svg" />
-    <script type="module" crossorigin src="/earth/dist/assets/index-DvnwfbOr.js"></script>
-    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-BxIjXN9z.css">
+    <script type="module" crossorigin src="/earth/dist/assets/index-DaUyTUz0.js"></script>
+    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-B85Bhr5l.css">
   </head>
   <body>
     <canvas
@@ -24,41 +24,55 @@
     <div id="labels" aria-hidden="true"></div>
     <div id="loading"><small>Earth Machine</small></div>
     <div id="ring" hidden></div>
-    <header>
-      <h1>Earth Machine</h1>
-      <div id="search">
-        <input
-          id="query"
-          type="search"
-          placeholder="Find a city, flight, ship or train"
-          aria-label="Find a city, flight, ship or train"
-          autocomplete="off"
-        />
-        <div id="results"></div>
-      </div>
-      <time id="clock"></time>
-    </header>
+    <h1 class="unseen">Earth Machine</h1>
+    <div id="search">
+      <label for="query" id="glass"></label>
+      <input
+        id="query"
+        type="search"
+        aria-label="Find a city, flight, ship or train"
+        autocomplete="off"
+      />
+      <div id="results"></div>
+    </div>
     <div id="zoom">
       <button id="plus" aria-label="Zoom in"></button>
       <button id="minus" aria-label="Zoom out"></button>
       <button id="locate" aria-label="Go to my location"></button>
+      <button
+        id="about"
+        aria-label="Sources and update times"
+        aria-expanded="false"
+      ></button>
     </div>
     <section id="card" hidden aria-live="polite">
       <canvas id="hero" hidden></canvas>
       <div id="details"></div>
       <button id="close" aria-label="Close details"></button>
     </section>
+    <section id="info" hidden></section>
     <footer>
-      <div id="caption">
-        <p id="status">
-          <span></span>
-          <a target="_blank" rel="noopener"></a>
-        </p>
-        <div id="legend"></div>
-      </div>
+      <p id="pop" aria-hidden="true"><b></b><span></span></p>
+      <div id="legend"></div>
       <div id="dock">
         <div id="tiles"><canvas id="stage"></canvas></div>
       </div>
+      <p id="credit">
+        <a
+          data-for="planes"
+          href="https://adsb.fi"
+          target="_blank"
+          rel="noopener"
+          >adsb.fi</a
+        >
+        <a
+          data-for="ships"
+          href="https://openwaters.io/ais/#license"
+          target="_blank"
+          rel="noopener"
+          >Open Waters AIS</a
+        >
+      </p>
     </footer>
   </body>
 </html>

@@ -141,17 +141,20 @@ async function working() {
   await until(p, "planes", "1");
   await until(p, "ships", "2");
   await until(p, "airports", "3,");
+  // Hovering a layer shows its count; the rest is behind the info button.
   await tile(p, "ships").hover();
-  assert.match(
-    await p.innerText("#status"),
-    /2 cargo ships and tankers, not for navigation, updated/,
+  await p.waitForFunction(() =>
+    document.querySelector("#pop.on")?.innerText.match(/2\s+Cargo ships/),
+  );
+  await p.click("#about");
+  await p.waitForFunction(() =>
+    /2 cargo ships and tankers, not for navigation, updated/.test(
+      document.querySelector("[data-info=ships]").innerText,
+    ),
   );
   for (const [query, want] of [
-    ["test cargo", /TEST CARGO[\s\S]*Cargo ship[\s\S]*5 m/],
-    [
-      "tokyo tanker",
-      /TOKYO TANKER[\s\S]*Tanker[\s\S]*ROTTERDAM[\s\S]*Volunteer/,
-    ],
+    ["test cargo", /TEST CARGO[\s\S]*Cargo ship[\s\S]*Seen/],
+    ["tokyo tanker", /TOKYO TANKER[\s\S]*Tanker[\s\S]*ROTTERDAM/],
     ["tst1", /TST1[\s\S]*TEST JET[\s\S]*35,000 ft/],
   ]) {
     await p.fill("#query", query);
@@ -189,7 +192,7 @@ async function touch() {
   await p.evaluate(() => {
     window.log = [];
     new MutationObserver(() => log.push("change")).observe(
-      document.querySelector("#status"),
+      document.querySelector("#pop"),
       { childList: true, subtree: true },
     );
     for (const type of ["pointerenter", "pointerup"])
