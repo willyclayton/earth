@@ -1,5 +1,13 @@
 import "./style.css";
-import { createElement, Plus, Minus, LocateFixed, X } from "lucide";
+import {
+  createElement,
+  Plus,
+  Minus,
+  LocateFixed,
+  X,
+  Search,
+  Info,
+} from "lucide";
 import {
   view,
   render,
@@ -55,13 +63,12 @@ $("#tiles").insertAdjacentHTML(
   Object.entries(L.layers)
     .map(
       ([k, l]) =>
-        `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b>${l.name}</b><small></small></button>`,
+        `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b class="unseen">${l.name}</b><small></small></button>`,
     )
     .join(""),
 );
 const tiles = [...document.querySelectorAll(".tile")],
   stage = new Stage($("#stage"));
-let focus = saved[0] in L.layers ? saved[0] : "planes";
 for (const el of tiles) {
   const k = el.dataset.layer,
     art = el.querySelector(".art"),
@@ -89,16 +96,17 @@ for (const el of tiles) {
   el.onclick = () => {
     set(!item.on);
     localStorage.setItem("layers", JSON.stringify([...L.enabled]));
-    focus = k;
     status();
     legend();
+    layout();
+    if (item.on) pop(k);
+    else if (popped === k) pop(null);
   };
   // Only a real mouse or the keyboard previews a layer. On a phone, changing the
   // page as a finger lands makes the browser drop the tap.
   const preview = () => {
     item.hover = true;
-    focus = k;
-    status();
+    pop(k);
   };
   el.onpointerenter = (e) => e.pointerType === "mouse" && preview();
   el.onfocus = () => el.matches(":focus-visible") && preview();
@@ -114,69 +122,114 @@ $("#dock").addEventListener(
   { passive: true },
 );
 const number = (x) => x.toLocaleString("en-US");
+// Text lives in one panel, opened with the info button.
+$("#info").innerHTML = Object.entries(L.layers)
+  .map(
+    ([k, l]) =>
+      `<p data-info="${k}"><b style="color:${l.color}">${l.name}</b> <span></span> <a href="${l.source[1]}" target="_blank" rel="noopener">${l.source[0]}</a></p>`,
+  )
+  .join("");
+$("#about").onclick = () => {
+  const open = $("#info").hidden;
+  if (open) {
+    deselect();
+    pop(null);
+  }
+  $("#info").hidden = !open;
+  $("#about").setAttribute("aria-expanded", open);
+};
+const write = (el, text) => el.textContent !== text && (el.textContent = text);
 function status() {
   for (const el of tiles) {
     const k = el.dataset.layer,
-      s = L.state[k];
-    let text = "";
-    if (L.enabled.has(k))
-      text = s?.error
-        ? "Offline"
-        : !s?.text
-          ? "Loading"
-          : s.n != null
-            ? number(s.n)
-            : s.valid
-              ? utc(s.valid)
-              : "On";
-    const out = el.lastElementChild;
-    if (out.textContent !== text) out.textContent = text;
-    el.classList.toggle("bad", !!s?.error && L.enabled.has(k));
-  }
-  const l = L.layers[focus],
-    s = L.state[focus];
-  let text = "Off";
-  if (L.enabled.has(focus)) {
-    if (s?.error) text = "No live data: " + s.error + ". Trying again";
-    else if (!s?.text) text = "Loading";
-    else {
+      s = L.state[k],
+      on = L.enabled.has(k),
+      bad = on && !!s?.error;
+    write(
+      el.lastElementChild,
+      bad ? "Offline" : on && s?.n != null ? number(s.n) : "",
+    );
+    el.classList.toggle("bad", bad);
+    el.classList.toggle("busy", on && !bad && !s?.text);
+    let text = "Loading.";
+    if (bad) text = "No live data: " + s.error + ". Trying again.";
+    else if (s?.text) {
       text = (s.n != null ? number(s.n) + " " : "") + s.text;
       if (s.valid) text += " " + utc(s.valid);
       if (s.time) text += ", updated " + ago(s.time);
+      text += ".";
     }
+    const row = $(`[data-info=${k}]`);
+    row.hidden = !on;
+    write(row.children[1], text);
   }
-  const html = `<b style="color:${l.color}">${l.name}</b> ${esc(text)}.`,
-    [words, link] = $("#status").children;
-  if (words.dataset.html !== html) words.innerHTML = words.dataset.html = html;
-  if (link.textContent !== l.source[0])
-    [link.textContent, link.href] = l.source;
+  for (const a of $("#credit").children)
+    a.hidden = !L.enabled.has(a.dataset.for);
+}
+
+// A big number rises over the globe for the layer just picked, counting up.
+let popped = null,
+  popUntil = 0,
+  shown = 0;
+const waiting = saved.filter((k) =>
+  ["planes", "ships", "trains", "satellites"].includes(k),
+);
+function pop(k) {
+  // Leave open panels readable on a small screen.
+  if (innerWidth < 720 && !($("#card").hidden && $("#info").hidden)) k = null;
+  popped = k;
+  shown = 0;
+  popUntil = performance.now() + 2600;
+  $("#pop").classList.toggle("on", !!k);
+  if (!k) return;
+  $("#pop").style.setProperty("--c", L.layers[k].color);
+  write($("#pop b"), "");
+  write($("#pop span"), L.layers[k].name);
+}
+function drawPop(now, dt) {
+  if (!popped) {
+    // On arrival, introduce each moving layer once, as its data comes in.
+    const next = waiting.findIndex((k) => L.state[k]?.n && L.enabled.has(k));
+    if (
+      next >= 0 &&
+      now > popUntil + 500 &&
+      $("#card").hidden &&
+      $("#info").hidden
+    )
+      pop(waiting.splice(next, 1)[0]);
+    return;
+  }
+  const n = L.enabled.has(popped) ? L.state[popped]?.n : null;
+  if (n != null && !L.state[popped].error) {
+    // Hold the pop-up until its number has had time to be read.
+    if (!shown) popUntil = now + 2600;
+    shown = still.matches ? n : shown + (n - shown) * (1 - Math.exp(-dt * 7));
+    if (n - shown < 1) shown = n;
+    write($("#pop b"), number(Math.max(1, Math.round(shown))));
+  }
+  if (now > popUntil) pop(null);
 }
 function legend() {
-  const bar = (title, colors, ticks) =>
-    `<div><b>${title}</b><i style="background:linear-gradient(90deg,${colors})"></i><span>${ticks.map((t) => `<em>${t}</em>`).join("")}</span></div>`;
-  $("#legend").innerHTML =
-    (L.enabled.has("temperature")
-      ? bar(
-          "Temperature, °C",
-          "#5c298c,#2945bf 17%,#2e9eed 33%,#9ee3ed 48%,#6bc773 60%,#f5d957 72%,#f27a2b 85%,#b3141f",
-          [-45, -20, 0, 20, 40],
-        )
-      : "") +
-    (L.enabled.has("precipitation")
-      ? bar(
-          "Rain, mm per hour (snow in white)",
-          "#268cff,#1af2bf 35%,#ffd933 65%,#ff3340",
-          ["0.1", "2.5", "7.5", "20+"],
-        )
-      : "") +
-    (L.enabled.has("wind")
-      ? bar("Wind, km/h", "#59bfff,#bffff2 35%,#ffdb73 68%,#ff5966", [
-          "0",
-          "35",
-          "70",
-          "110+",
-        ])
-      : "");
+  const bar = (name, low, high, colors) =>
+    `<div role="img" aria-label="${name}, ${low} to ${high}"><span>${low}</span><i style="background:linear-gradient(90deg,${colors})"></i><span>${high}</span></div>`;
+  $("#legend").innerHTML = [
+    [
+      "temperature",
+      "-45",
+      "40 °C",
+      "#5c298c,#2945bf 17%,#2e9eed 33%,#9ee3ed 48%,#6bc773 60%,#f5d957 72%,#f27a2b 85%,#b3141f",
+    ],
+    [
+      "precipitation",
+      "0.1",
+      "20+ mm/h",
+      "#268cff,#1af2bf 35%,#ffd933 65%,#ff3340",
+    ],
+    ["wind", "0", "110+ km/h", "#59bfff,#bffff2 35%,#ffdb73 68%,#ff5966"],
+  ]
+    .filter(([k]) => L.enabled.has(k))
+    .map(([k, ...rest]) => bar(L.layers[k].name, ...rest))
+    .join("");
 }
 legend();
 
@@ -189,10 +242,17 @@ function pose(kind) {
   hero.kind = kind;
   hero.items = [];
   $("#hero").hidden = !kind;
-  if (kind) hero.add(kind, () => ({ x: 0, y: 0, w: hero.w, h: hero.h }));
+  if (!kind) return;
+  hero.resize($("#hero").clientWidth, $("#hero").clientHeight);
+  hero.add(kind, () => ({ x: 0, y: 0, w: hero.w, h: hero.h }));
 }
 function card(title, sub, rows, kind = null) {
-  $("#card").hidden = false;
+  $("#info").hidden = true;
+  $("#about").setAttribute("aria-expanded", false);
+  if ($("#card").hidden) {
+    $("#card").hidden = false;
+    if (innerWidth < 720) pop(null);
+  }
   pose(kind);
   $("#details").innerHTML =
     `<h2>${esc(title)}</h2><p>${esc(sub)}</p><dl>` +
@@ -217,52 +277,26 @@ const n = (x, unit, digits = 0) =>
     : x.toLocaleString("en-US", { maximumFractionDigits: digits }) + " " + unit;
 const place = (lat, lon) =>
   `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
-const HEARD = {
-  aishub: "AISHub",
-  aisstream: "aisstream.io",
-  kystverket: "Norwegian Coastal Administration",
-  barentswatch: "BarentsWatch",
-  digitraffic: "Fintraffic",
-};
 const describe = {
   planes: (i) => [
-    i.callsign || "No callsign",
-    "Aircraft",
+    i.callsign || i.registration || i.id,
+    i.model || "Aircraft",
     [
-      ["Usual route", i.route],
-      ["Aircraft", i.model],
-      ["Registration", i.registration],
+      ["Route", i.route],
       ["Altitude", n(i.feet, "ft")],
-      ["Ground speed", n(i.speed * 1.94384, "kn")],
-      ["Heading", n(i.heading, "°")],
-      [
-        "Vertical",
-        i.climb == null
-          ? null
-          : Math.abs(i.climb) < 200
-            ? "Level"
-            : n(i.climb, "ft/min"),
-      ],
-      ["ICAO address", i.id],
-      ["Position", ago(i.time)],
+      ["Speed", n(i.speed * 1.94384, "kn")],
+      ["Seen", ago(i.time)],
     ],
   ],
   ships: (i) => [
     i.name || "MMSI " + i.id,
     i.type >= 80 ? "Tanker" : "Cargo ship",
     [
-      ["Destination", i.destination],
+      ["To", i.destination],
       ["Speed", n(i.knots, "kn", 1)],
-      ["Course", n(i.heading, "°")],
-      ["Draught", i.draught ? n(i.draught, "m", 1) : null],
       ["Length", n(i.length, "m")],
       ["Built", i.built],
-      ["MMSI", i.id],
-      [
-        "Heard by",
-        HEARD[i.heard] || (i.heard ? "Volunteer receiver" : "Fintraffic"),
-      ],
-      ["Position", ago(i.time)],
+      ["Seen", ago(i.time)],
     ],
   ],
   trains: (i) => [
@@ -272,7 +306,7 @@ const describe = {
       ["From", i.from],
       ["To", i.to],
       ["Speed", n(i.kmh, "km/h")],
-      ["Position", ago(i.time)],
+      ["Seen", ago(i.time)],
     ],
   ],
   satellites: (i) => [
@@ -289,7 +323,7 @@ const describe = {
     "Active storm",
     [
       ["Wind", i.wind ? n(i.wind, i.unit) : null],
-      ["Position", ago(i.time)],
+      ["Seen", ago(i.time)],
     ],
   ],
   airports: (i) => [i.name, i.city, [["Codes", i.iata + " / " + i.icao]]],
@@ -351,11 +385,7 @@ function showPlace(lat, lon, title) {
   selected = { k: "place", lat, lon, title };
   card(
     title || place(lat, lon),
-    title
-      ? place(lat, lon)
-      : w.radar
-        ? "Conditions now, NOAA"
-        : "Conditions now, NOAA GFS model",
+    title ? place(lat, lon) : w.radar ? "NOAA radar and model" : "NOAA model",
     [
       [
         "Temperature",
@@ -464,7 +494,7 @@ const pool = Array.from({ length: 34 }, () => {
 });
 function drawLabels() {
   let used = 0;
-  if (L.enabled.has("city")) {
+  if (L.enabled.has("city") && view.zoom > 1.5) {
     const boxes = [],
       floor = 7e6 / view.zoom ** 2;
     for (const c of L.labels) {
@@ -495,6 +525,8 @@ const zoom = (f) =>
 $("#plus").innerHTML = icon(Plus);
 $("#minus").innerHTML = icon(Minus);
 $("#locate").innerHTML = icon(LocateFixed);
+$("#about").innerHTML = icon(Info);
+$("#glass").innerHTML = icon(Search);
 $("#plus").onclick = () => zoom(1.4);
 $("#minus").onclick = () => zoom(1 / 1.4);
 $("#locate").onclick = () => {
@@ -613,8 +645,12 @@ function layout() {
     w = Math.max($("#tiles").scrollWidth, 1);
   stage.resize(w, dock.clientHeight);
   hero.resize($("#hero").clientWidth || 288, $("#hero").clientHeight || 130);
-  inset.top = innerWidth < 720 ? 64 : 34;
+  inset.top = innerWidth < 720 ? 40 : 24;
   inset.bottom = $("footer").offsetHeight - 10;
+  document.body.style.setProperty(
+    "--dock",
+    $("footer").offsetHeight - 40 + "px",
+  );
   resize();
 }
 addEventListener("resize", layout);
@@ -639,6 +675,7 @@ function frame(now) {
     view.goalLon += dt * 1.1;
   render(dt);
   drawLabels();
+  drawPop(now, dt);
   const at =
     selected && selected.k !== "place" && project(where(selected.item));
   $("#ring").hidden = !at;
@@ -651,7 +688,6 @@ function frame(now) {
   }
   if (now > slow) {
     slow = now + 1000;
-    $("#clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
     status();
     refreshCard();
   }
