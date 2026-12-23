@@ -1,927 +1,525 @@
-import {
-  categories,
-  feeds,
-  refresh,
-  layers,
-  findTarget,
-  pick,
-  ianStart,
-  ianEnd,
-} from "./layers";
-import { strata } from "./world";
 import "./style.css";
-import { view, render, wrap, geo, U, camera } from "./world";
+import { createElement, Plus, Minus, LocateFixed, X } from "lucide";
 import {
-  createElement,
-  Search,
-  Settings2,
-  Maximize,
-  Plus,
-  Minus,
-  LocateFixed,
-  X,
-  Scan,
-  Mountain,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  Orbit,
-  EyeOff,
-  Rewind,
-  FastForward,
-  CalendarDays,
-  Eye,
-  Layers,
-  Activity,
-  Plane,
-  Globe2,
-  Shell,
-  FlaskConical,
-  Pause,
-  Play,
-  Wind,
-  Waves,
-  Satellite,
-  Sun,
-  Sprout,
-  Moon,
-  Network,
-  Box,
-  Cloud,
-  Navigation,
-  RotateCcw,
-  Clock,
-  MapPin,
-  Focus,
-  Sunrise,
-} from "lucide";
-const icons = {
-  Search,
-  Settings2,
-  Maximize,
-  Plus,
-  Minus,
-  LocateFixed,
-  X,
-  Scan,
-  Mountain,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  Orbit,
-  EyeOff,
-  Rewind,
-  FastForward,
-  CalendarDays,
-  Eye,
-  Layers,
-  Activity,
-  Plane,
-  Globe2,
-  Shell,
-  FlaskConical,
-  Pause,
-  Play,
-  Wind,
-  Waves,
-  Satellite,
-  Sun,
-  Sprout,
-  Moon,
-  Network,
-  Box,
-  Cloud,
-  Navigation,
-  RotateCcw,
-  Clock,
-  MapPin,
-  Focus,
-  Sunrise,
-};
-const $ = (s) => document.querySelector(s),
-  $$ = (s) => [...document.querySelectorAll(s)];
-const icon = (k) => createElement(icons[k]).outerHTML;
-const modes = [
-  ["Natural", "Globe2", "Atmosphere|Clouds|City lights|Aurora|Moon"],
-  [
-    "Civilization",
-    "Network",
-    "Atmosphere|City lights|Commercial flights|Maritime shipping",
-  ],
-  [
-    "Atmosphere",
-    "Wind",
-    "Atmosphere|Clouds|Wind|Pressure|Lightning|Hurricanes",
-  ],
-  ["Ocean", "Waves", "Atmosphere|Ocean depth|Ocean currents"],
-  ["Orbital", "Satellite", "Atmosphere|Clouds|City lights|Satellites|ISS|Moon"],
-  ["Infrared", "Sun", "Atmosphere|Temperature"],
-  ["Hologram", "Box", "Time zones"],
-  ["Geological", "Mountain", "Earthquakes|Volcanoes"],
-  [
-    "Living Planet",
-    "Sprout",
-    "Atmosphere|Clouds|Vegetation|Snow coverage|Precipitation|Wildlife migration",
-  ],
-  ["Midnight", "Moon", "Atmosphere|City lights|Commercial flights|Aurora"],
-];
-const s = {
-  time: Date.now(),
-  start: Date.now(),
-  elapsed: 0,
-  live: true,
-  speed: 1,
-  paused: false,
-  mode: 0,
-  layers: new Set(modes[0][2].split("|")),
-  solar: false,
-  stars: true,
-  spin: true,
-  detail: true,
-  cloud: 0.87,
-  auto: false,
-  cut: 0,
-  experiment: "None",
-};
-const panels = [
-  "Data layers",
-  "Earth’s pulse",
-  "Follow",
-  "X-ray Earth",
-  "What if?",
-];
-$(".rail").innerHTML = panels
-  .map(
-    (name, i) =>
-      (i === 3 ? "<i></i>" : "") +
-      '<button aria-label="' +
-      name +
-      '" data-panel="' +
-      name +
-      '" data-icon="' +
-      ["Layers", "Activity", "Focus", "Shell", "FlaskConical"][i] +
-      '"></button>',
-  )
-  .join("");
-$$("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
-$("#ticks").innerHTML = Array.from(
-  { length: 97 },
-  (_, i) =>
-    '<div style="left:' +
-    (i / 96) * 100 +
-    '%" class="tick ' +
-    (i % 8 === 0 ? "big" : i % 4 === 0 ? "mid" : "") +
-    '">' +
-    (i % 8 ? "" : "<span></span>") +
-    "</div>",
-).join("");
-const hour = 3600000,
-  day = 24 * hour;
-let base = Math.floor(s.time / (2 * hour)) * 2 * hour - 12 * hour;
-function clock() {
-  const d = new Date(s.time),
-    iso = d.toISOString();
-  $("#date").textContent = d.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  $("#clock").textContent = iso.slice(11, 19);
-  $("#live").textContent = s.live ? "Live" : s.paused ? "Paused" : "Sim";
-  $("#now").classList.toggle("active", s.live);
-  $("#pause").innerHTML = icon(s.paused ? "Play" : "Pause");
-  $("#pause").title = s.paused ? "Play (Space)" : "Pause (Space)";
-  $("#speed").innerHTML = s.speed + "×" + icon("ChevronDown");
-  if ($("#mode").textContent !== modes[s.mode][0])
-    $("#mode").innerHTML =
-      icon(modes[s.mode][1]) + modes[s.mode][0] + icon("ChevronUp");
-  if (s.time < base || s.time > base + day)
-    base = Math.floor(s.time / (2 * hour)) * 2 * hour - 12 * hour;
-  $$(".tick span").forEach(
-    (el, i) =>
-      (el.textContent = new Date(base + i * 2 * hour)
-        .toISOString()
-        .slice(11, 16)),
-  );
-  $("#needle").style.left = ((s.time - base) / day) * 100 + "%";
-  $("#scrub").value = (s.time - base) / 1000;
-}
-function coords() {
-  const { lat, lon } = view;
-  $("#coords").textContent =
-    Math.abs(lat).toFixed(2) +
-    "° " +
-    (lat < 0 ? "S" : "N") +
-    "  " +
-    Math.abs(wrap(lon)).toFixed(2) +
-    "° " +
-    (wrap(lon) < 0 ? "W" : "E");
-  $("#alt").textContent =
-    Math.round((camera.position.length() - 1) * 6371).toLocaleString("en-US") +
-    " km";
-}
-clock();
-let last = performance.now(),
-  update = 0;
-function frame(now) {
-  const delta = (now - last) / 1000,
-    dt = Math.min(delta, 0.4);
-  last = now;
-  if (!s.paused) {
-    if (s.live) s.time = Date.now();
-    else s.time += delta * 1000 * s.speed;
-    s.elapsed += delta * Math.sign(s.speed) * Math.pow(Math.abs(s.speed), 0.43);
-    if (s.spin && !s.auto) view.goalLon += dt * 0.38;
-  }
-  tick(delta);
-  render(s, dt);
-  if (now > update) {
-    clock();
-    coords();
-    update = now + 400;
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
+  view,
+  render,
+  resize,
+  inset,
+  project,
+  unproject,
+  vec,
+  geo,
+  BASE,
+} from "./world";
+import { where } from "./markers";
+import * as L from "./layers";
+import { route, voyage } from "./feeds";
+import { Stage } from "./stage";
 
-const aside = $("aside"),
-  content = $("#content"),
-  info = $("#info");
-let panel = "",
-  target = null,
-  replay = null,
-  tourTime = 0,
-  shot = -1;
-const speeds = [-10000, -1000, -100, -10, -1, 1, 10, 100, 1000, 10000];
-const experiments = [
-  "None",
-  "Planetary rings",
-  "Double rotation",
-  "Sea level +100 m",
-  "No axial tilt",
-  "Lights out",
-  "Drained oceans",
-  "Pangaea",
+const $ = (s) => document.querySelector(s);
+const icon = (i) => createElement(i).outerHTML;
+const esc = (s) =>
+  String(s).replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
+const ago = (t) => {
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 90
+    ? s + " s ago"
+    : s < 5400
+      ? Math.round(s / 60) + " min ago"
+      : Math.round(s / 3600) + " h ago";
+};
+const utc = (t) => new Date(t).toISOString().slice(11, 16) + " UTC";
+
+// The dock: one live 3D scene per layer
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const saved = (() => {
+  try {
+    return JSON.parse(localStorage.getItem("layers"));
+  } catch {
+    return null;
+  }
+})() || [
+  "planes",
+  "ships",
+  "trains",
+  "satellites",
+  "clouds",
+  "city",
+  "daynight",
 ];
-const layerSource = {
-  Earthquakes: "USGS · M2.5+ · previous day",
-  Wildfires: "NASA EONET · open events",
-  ISS: "CelesTrak · orbital epoch",
-};
-const esc = (str) =>
-  String(str)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-function button(name, i = "", on = false) {
-  return (
-    '<button class="' +
-    (on ? "on" : "") +
-    '">' +
-    (i ? icon(i) : "") +
-    esc(name) +
-    "</button>"
-  );
-}
-function check(name, value) {
-  return (
-    '<label class="row">' +
-    name +
-    '<input type="checkbox" ' +
-    (value ? "checked" : "") +
-    "></label>"
-  );
-}
-function note(title, text) {
-  info.hidden = false;
-  info.innerHTML =
-    "<div>" +
-    esc(title) +
-    "<small>" +
-    esc(text) +
-    '</small></div><button title="Dismiss">' +
-    icon("X") +
-    "</button>";
-  $("#info button").onclick = () => {
-    stop();
-    info.hidden = true;
-  };
-}
-function stop() {
-  s.auto = false;
-  target = null;
-  info.hidden = true;
-  $("#auto").classList.remove("on");
-}
-function close() {
-  aside.hidden = true;
-  panel = "";
-  $$("[data-panel]").forEach((b) => b.classList.remove("on"));
-}
-function focus(lat, lon, zoom = 1) {
-  s.spin = false;
-  Object.assign(view, {
-    goalLat: Math.max(-89, Math.min(89, lat)),
-    goalLon: lon,
-    goalZoom: zoom,
-  });
-}
-function mode(i, manual = true) {
-  if (manual) {
-    stop();
-    close();
-    if (replay) {
-      replay = null;
-      s.speed = 1;
-    }
-  }
-  s.mode = (i + 10) % 10;
-  s.cut = 0;
-  s.experiment = "None";
-  s.layers = new Set(modes[s.mode][2].split("|"));
-  view.goalZoom = s.mode === 4 ? 0.66 : 1;
-  if (manual && [4, 7].includes(s.mode)) updateFeeds();
-  clock();
-}
-function updateFeeds() {
-  for (const k of Object.keys(layerSource))
-    if (s.layers.has(k) || panel === "Earth’s pulse") refresh(k);
-}
-function source(k) {
-  const f = feeds[k];
-  if (!f) return "Loading…";
-  return (
-    f.source +
-    " · " +
-    f.date.toISOString().slice(0, 16).replace("T", " ") +
-    " UTC"
-  );
-}
-function pulse() {
-  content.innerHTML =
-    "<h3>Earth observations</h3>" +
-    [
-      ["Earthquakes · M2.5+", feeds.Earthquakes?.count ?? "…"],
-      ["Reported fires", feeds.Wildfires?.count ?? "…"],
-      ["Daylight", "50%"],
-    ]
-      .map(
-        ([n, v]) =>
-          '<div class="row">' + n + "<output>" + v + "</output></div>",
-      )
-      .join("") +
-    Object.entries(layerSource)
-      .map(([k, v]) => "<small>" + v + "<br>" + source(k) + "</small>")
-      .join("") +
-    "<h3>Global estimates</h3>" +
-    [
-      ["Aircraft airborne", "~10,000"],
-      ["Ships underway", "~50,000"],
-      ["Lightning", "~44 / sec"],
-      ["Active satellites", "~14,000"],
-    ]
-      .map(
-        ([n, v]) =>
-          '<div class="row">' + n + "<output>" + v + "</output></div>",
-      )
-      .join("") +
-    "<small>Rounded reference values, independent of playback. Fire count includes prescribed burns and is capped at 200.</small>";
-}
-function follow(t) {
-  if (!t) return;
-  stop();
-  close();
-  s.cut = 0;
-  if (t === "Sunrise") {
-    s.solar = true;
-    mode(0, false);
-    target = t;
-    note("Following sunrise", "Solar time · equatorial terminator");
-  } else {
-    if (
-      ["ISS", "Commercial flights", "Maritime shipping", "Hurricanes"].includes(
-        t.k,
-      ) &&
-      s.mode !== 0
+$("#tiles").insertAdjacentHTML(
+  "beforeend",
+  Object.entries(L.layers)
+    .map(
+      ([k, l]) =>
+        `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b>${l.name}</b><small></small></button>`,
     )
-      mode(0, false);
-    target = t;
-    s.layers.add(t.k);
-    if (t.k === "ISS") refresh("ISS");
-    note(
-      t.title,
-      t.details +
-        (t.k === "ISS"
-          ? " · " + source("ISS") + " · approximate outside epoch"
-          : ""),
-    );
-  }
-  view.goalZoom = t.k === "ISS" ? 2.25 : 1.5;
-  s.spin = false;
+    .join(""),
+);
+const tiles = [...document.querySelectorAll(".tile")],
+  stage = new Stage($("#stage"));
+let focus = saved[0] in L.layers ? saved[0] : "planes";
+for (const el of tiles) {
+  const k = el.dataset.layer,
+    art = el.querySelector(".art"),
+    dock = $("#dock");
+  const item = stage.add(k, () => {
+    const x = el.offsetLeft;
+    if (
+      x + el.offsetWidth < dock.scrollLeft ||
+      x > dock.scrollLeft + dock.clientWidth
+    )
+      return null;
+    return {
+      x: art.offsetLeft,
+      y: art.offsetTop,
+      w: art.offsetWidth,
+      h: art.offsetHeight,
+    };
+  });
+  const set = (on) => {
+    item.on = on;
+    el.setAttribute("aria-pressed", on);
+    L.toggle(k, on);
+  };
+  set(saved.includes(k));
+  el.onclick = () => {
+    set(!item.on);
+    localStorage.setItem("layers", JSON.stringify([...L.enabled]));
+    focus = k;
+    status();
+    legend();
+  };
+  el.onpointerenter = el.onfocus = () => {
+    item.hover = true;
+    focus = k;
+    status();
+  };
+  el.onpointerleave = el.onblur = () => (item.hover = false);
 }
-const settings = {
-  "Auto-rotate": "spin",
-  "Solar time lighting": "solar",
-  "Star field": "stars",
-  "8K textures on zoom": "detail",
-};
-function open(name) {
-  if (panel === name) return close();
-  close();
-  panel = name;
-  aside.hidden = false;
-  aside.className =
-    "glass " +
-    (["Search", "Settings", "Time machine"].includes(name)
-      ? "right"
-      : name === "Cinematic modes"
-        ? "bottom"
-        : name === "Playback speed"
-          ? "speed"
-          : "");
-  $("h2").textContent = name;
-  $$("[data-panel]").forEach((b) =>
-    b.classList.toggle("on", b.dataset.panel === name),
-  );
-  content.innerHTML = "";
-  content.scrollTop = 0;
-  let action = () => {};
-  aside.classList.toggle("xray", name === panels[3]);
-  if (name === panels[0]) {
-    content.innerHTML =
-      "<small>Illustrative layers except dated feeds, lunar position and eclipse geometry. Feeds show the latest available window.</small>" +
-      Object.entries(categories)
-        .map(
-          ([category, list]) =>
-            "<h3>" +
-            category +
-            "</h3>" +
-            list
-              .split("|")
-              .map(
-                (k) =>
-                  check(k, s.layers.has(k)) +
-                  (layerSource[k]
-                    ? "<small>" +
-                      layerSource[k] +
-                      '<br><span id="feed' +
-                      k +
-                      '">' +
-                      source(k) +
-                      "</span></small>"
-                    : ""),
-              )
-              .join(""),
-        )
-        .join("");
-    $$("#content input").forEach(
-      (input) =>
-        (input.onchange = () => {
-          stop();
-          s.cut = 0;
-          const k = input.parentNode.textContent;
-          if (input.checked) {
-            s.layers.add(k);
-            if (layerSource[k]) refresh(k);
-          } else s.layers.delete(k);
-        }),
-    );
-  } else if (name === panels[1]) {
-    updateFeeds();
-    pulse();
-  } else if (name === panels[2]) {
-    const items = [
-      "International Space Station",
-      "Chicago → Tokyo",
-      "Panama Canal transit",
-      "Hurricane Ian",
-      "Sunrise",
-    ];
-    content.innerHTML =
-      items
-        .map((n, i) =>
-          button(n, ["Satellite", "Plane", "Waves", "Wind", "Sunrise"][i]),
-        )
-        .join("") +
-      "<small>Select an object here or click a marker on an active layer. Drag the globe to release. Routes are illustrative.</small>";
-    action = (i) => follow(i === 4 ? "Sunrise" : findTarget(items[i]));
-  } else if (name === panels[3]) {
-    stop();
-    if (s.cut === 0) {
-      mode(0, false);
-      focus(19, 45, innerWidth <= 680 ? 0.73 : 0.94);
+// The strip scrolls sideways with a normal mouse wheel too.
+$("#dock").addEventListener(
+  "wheel",
+  (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
+      $("#dock").scrollLeft += e.deltaY;
+  },
+  { passive: true },
+);
+const number = (x) => x.toLocaleString("en-US");
+function status() {
+  for (const el of tiles) {
+    const k = el.dataset.layer,
+      s = L.state[k];
+    let text = "";
+    if (L.enabled.has(k))
+      text = s?.error
+        ? "Offline"
+        : !s?.text
+          ? "Loading"
+          : s.n != null
+            ? number(s.n)
+            : s.valid
+              ? utc(s.valid)
+              : "On";
+    const out = el.lastElementChild;
+    if (out.textContent !== text) out.textContent = text;
+    el.classList.toggle("bad", !!s?.error && L.enabled.has(k));
+  }
+  const l = L.layers[focus],
+    s = L.state[focus];
+  let text = "Off";
+  if (L.enabled.has(focus)) {
+    if (s?.error) text = "No live data: " + s.error + ". Trying again";
+    else if (!s?.text) text = "Loading";
+    else {
+      text = (s.n != null ? number(s.n) + " " : "") + s.text;
+      if (s.valid) text += " " + utc(s.valid);
+      if (s.time) text += ", updated " + ago(s.time);
     }
-    content.innerHTML =
-      '<small>Peel back the planet. Drag the globe to rotate the exposed section.</small><output id="depth">' +
-      strata[s.cut] +
-      '</output><input type="range" aria-label="Depth" min="0" max="6" value="' +
-      s.cut +
-      '">' +
-      strata.map((n, i) => button(n, "", i === s.cut)).join("");
-    action = (i) => {
-      s.cut = i;
-      $("#content input").value = i;
-      $("#depth").textContent = strata[i];
-      $$("#content button").forEach((b, j) =>
-        b.classList.toggle("on", j === i),
-      );
-    };
-    $("#content input").oninput = (e) => action(+e.target.value);
-  } else if (name === panels[4]) {
-    content.innerHTML =
-      "<small>Visual experiments using simplified terrain and orbital assumptions. Flood extent is illustrative.</small>" +
-      experiments.map((n) => button(n, "", n === s.experiment)).join("");
-    action = (i) => {
-      mode(0);
-      s.experiment = experiments[i];
-      if (i === 1) focus(23, view.lon, 0.53);
-      if (i === 2) {
-        s.solar = true;
-        play(1000);
-      }
-      if (i === 4) s.solar = true;
-      if (i === 5) focus(32, geo(U.sun.value)[1] + 175, 1);
-      if (i === 6) s.layers.delete("Clouds");
-      if (i === 7) {
-        focus(16, 15, 1);
-        s.layers.delete("City lights");
-        s.layers.delete("Clouds");
-        return note(
-          "Pangaea",
-          "Concept sketch · illustrative coastline with modern relief",
-        );
-      }
-      if (i)
-        note(experiments[i], "Illustration · choose Natural to reset the view");
-    };
-  } else if (name === "Cinematic modes") {
-    content.innerHTML = modes
-      .map(([n, k], i) => button(n, k, i === s.mode))
-      .join("");
-    action = (i) => mode(i);
-  } else if (name === "Playback speed") {
-    content.innerHTML = speeds
-      .map((n) =>
-        button(n + "×", n < 0 ? "Rewind" : "FastForward", s.speed === n),
-      )
-      .join("");
-    action = (i) => {
-      play(speeds[i]);
-      close();
-    };
-  } else if (name === "Settings") {
-    content.innerHTML =
-      Object.entries(settings)
-        .map(([k, v]) => check(k, s[v]))
-        .join("") +
-      '<small>Opening light is cinematic. Solar time aligns daylight with the UTC clock.</small><h3>Cloud opacity</h3><input type="range" aria-label="Cloud opacity" min="0" max="1.25" step=".01" value="' +
-      s.cloud +
-      '">' +
-      button("Reset view", "RotateCcw") +
-      button("Hide interface", "EyeOff") +
-      "<small>Drag to rotate · scroll to zoom<br>Space to pause · H for interface · F for fullscreen</small><small>Earth, Moon & stars · Solar System Scope, CC BY 4.0 (adapted)<br>Relief · Natural Earth · Cities · GeoNames, CC BY 4.0</small>";
-    $$("#content input[type=checkbox]").forEach(
-      (el) =>
-        (el.onchange = () => {
-          s[settings[el.parentNode.textContent]] = el.checked;
-        }),
-    );
-    $("#content input[type=range]").oninput = (e) =>
-      (s.cloud = +e.target.value);
-    action = (i) => (i ? hide() : reset());
-  } else if (name === "Search") {
-    content.innerHTML =
-      '<input type="text" id="query" placeholder="City or latitude, longitude" aria-label="Location"><div id="results"></div>';
-    const input = $("#query");
-    input.focus();
-    input.oninput = search;
-    input.onkeydown = (e) => {
-      if (e.key === "Enter") $("#results button")?.click();
-    };
-    search();
-  } else if (name === "Time machine") {
-    content.innerHTML =
-      '<h3>Jump to UTC</h3><input type="datetime-local" min="1900-01-01T00:00" max="2100-12-31T23:59" value="' +
-      new Date(s.time).toISOString().slice(0, 16) +
-      '">' +
-      button("Apply date & time", "CalendarDays") +
-      button("Replay last 24 hours", "RotateCcw") +
-      button("A year in 60 seconds", "Sprout") +
-      "<h3>Historical events</h3>" +
-      button("Hurricane Ian · 2022", "Wind") +
-      button("Total solar eclipse · 2024", "Sun") +
-      button("Return to live time", "Clock") +
-      "<small>Replays use computed sunlight and simulated layers. Event tracks are approximate. Live feeds have limited history.</small>";
-    action = (i) => {
-      const input = $("#content input");
-      if (!i && (!input.value || !input.reportValidity())) return;
-      stop();
-      close();
-      s.solar = true;
-      if (i === 0) jump(Date.parse(input.value + "Z"));
-      if (i === 1) run(Date.now() - day, Date.now(), 40);
-      if (i === 2) {
-        mode(8);
-        run(
-          Date.UTC(new Date(s.time).getUTCFullYear(), 0, 1),
-          Date.UTC(new Date(s.time).getUTCFullYear() + 1, 0, 1),
-          60,
-        );
-      }
-      if (i === 3) {
-        mode(0);
-        run(ianStart, ianEnd, 30);
-        follow(findTarget("Hurricane Ian"));
-      }
-      if (i === 4) {
-        mode(0);
-        s.layers.add("Solar eclipses");
-        focus(29, -102, 1.4);
-        run(
-          Date.parse("2024-04-08T17:00Z"),
-          Date.parse("2024-04-08T20:00Z"),
-          45,
-        );
-      }
-      if (i === 5) live();
-    };
   }
-  if (name !== "Search")
-    $$("#content button").forEach((b, i) => (b.onclick = () => action(i)));
+  const html = `<b style="color:${l.color}">${l.name}</b> ${esc(text)}. <a href="${l.source[1]}" target="_blank" rel="noopener">${l.source[0]}</a>`;
+  if ($("#status").dataset.html !== html) {
+    $("#status").dataset.html = html;
+    $("#status").innerHTML = html;
+  }
 }
-let cities;
-const fold = (str) =>
-  str
+function legend() {
+  const bar = (title, colors, ticks) =>
+    `<div><b>${title}</b><i style="background:linear-gradient(90deg,${colors})"></i><span>${ticks.map((t) => `<em>${t}</em>`).join("")}</span></div>`;
+  $("#legend").innerHTML =
+    (L.enabled.has("temperature")
+      ? bar(
+          "Temperature, °C",
+          "#5c298c,#2945bf 17%,#2e9eed 33%,#9ee3ed 48%,#6bc773 60%,#f5d957 72%,#f27a2b 85%,#b3141f",
+          [-45, -20, 0, 20, 40],
+        )
+      : "") +
+    (L.enabled.has("precipitation")
+      ? bar(
+          "Rain, mm per hour (snow in white)",
+          "#268cff,#1af2bf 35%,#ffd933 65%,#ff3340",
+          ["0.1", "2.5", "7.5", "20+"],
+        )
+      : "") +
+    (L.enabled.has("wind")
+      ? bar("Wind, km/h", "#59bfff,#bffff2 35%,#ffdb73 68%,#ff5966", [
+          "0",
+          "35",
+          "70",
+          "110+",
+        ])
+      : "");
+}
+legend();
+
+// Details card
+let selected, following;
+const hero = new Stage($("#hero"));
+hero.kind = null;
+function pose(kind) {
+  if (hero.kind === kind) return;
+  hero.kind = kind;
+  hero.items = [];
+  $("#hero").hidden = !kind;
+  if (kind) hero.add(kind, () => ({ x: 0, y: 0, w: hero.w, h: hero.h }));
+}
+function card(title, sub, rows, kind = null) {
+  $("#card").hidden = false;
+  pose(kind);
+  $("#details").innerHTML =
+    `<h2>${esc(title)}</h2><p>${esc(sub)}</p><button class="close" aria-label="Close details">${icon(X)}</button><dl>` +
+    rows
+      .filter(([, v]) => v != null && v !== "" && !/NaN|undefined/.test(v))
+      .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
+      .join("") +
+    "</dl>";
+  $("#details .close").onclick = deselect;
+}
+function deselect() {
+  selected = following = null;
+  L.showRoute(null);
+  $("#card").hidden = true;
+}
+const n = (x, unit, digits = 0) =>
+  x == null || Number.isNaN(x)
+    ? null
+    : x.toLocaleString("en-US", { maximumFractionDigits: digits }) + " " + unit;
+const place = (lat, lon) =>
+  `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
+const HEARD = {
+  aishub: "AISHub",
+  aisstream: "aisstream.io",
+  kystverket: "Norwegian Coastal Administration",
+  barentswatch: "BarentsWatch",
+  digitraffic: "Fintraffic",
+};
+const describe = {
+  planes: (i) => [
+    i.callsign || "No callsign",
+    "Aircraft",
+    [
+      ["Usual route", i.route],
+      ["Aircraft", i.model],
+      ["Registration", i.registration],
+      ["Altitude", n(i.feet, "ft")],
+      ["Ground speed", n(i.speed * 1.94384, "kn")],
+      ["Heading", n(i.heading, "°")],
+      [
+        "Vertical",
+        i.climb == null
+          ? null
+          : Math.abs(i.climb) < 200
+            ? "Level"
+            : n(i.climb, "ft/min"),
+      ],
+      ["ICAO address", i.id],
+      ["Position", ago(i.time)],
+    ],
+  ],
+  ships: (i) => [
+    i.name || "MMSI " + i.id,
+    i.type >= 80 ? "Tanker" : "Cargo ship",
+    [
+      ["Destination", i.destination],
+      ["Speed", n(i.knots, "kn", 1)],
+      ["Course", n(i.heading, "°")],
+      ["Draught", i.draught ? n(i.draught, "m", 1) : null],
+      ["Length", n(i.length, "m")],
+      ["Built", i.built],
+      ["MMSI", i.id],
+      [
+        "Heard by",
+        HEARD[i.heard] || (i.heard ? "Volunteer receiver" : "Fintraffic"),
+      ],
+      ["Position", ago(i.time)],
+    ],
+  ],
+  trains: (i) => [
+    i.name,
+    i.operator,
+    [
+      ["From", i.from],
+      ["To", i.to],
+      ["Speed", n(i.kmh, "km/h")],
+      ["Position", ago(i.time)],
+    ],
+  ],
+  satellites: (i) => [
+    i.name,
+    i.kind,
+    [
+      ["Altitude", n(i.km, "km")],
+      ["Over", place(i.lat, i.lon)],
+      ["Orbit data", ago(i.epoch)],
+    ],
+  ],
+  clouds: (i) => [
+    i.name,
+    "Active storm",
+    [
+      ["Wind", i.wind ? n(i.wind, i.unit) : null],
+      ["Position", ago(i.time)],
+    ],
+  ],
+  airports: (i) => [i.name, i.city, [["Codes", i.iata + " / " + i.icao]]],
+  ports: (i) => [i.name, "Port", []],
+};
+const shape = (k, i) =>
+  k === "satellites" && i.name.startsWith("ISS") ? "station" : k;
+function select(k, item, follow) {
+  deselect();
+  selected = { k, item };
+  following = follow && L.layers[k].every;
+  card(...describe[k](item), shape(k, item));
+  if (k === "ships")
+    voyage(item.id).then((more) => {
+      if (!more || selected?.item?.id !== item.id) return;
+      selected.more = more;
+      refreshCard();
+    });
+  if (k === "planes" && item.callsign)
+    route(item.callsign).then(async (codes) => {
+      if (!codes || selected?.item.id !== item.id) return;
+      const table = await L.airportsByCode();
+      if (selected?.item.id !== item.id) return;
+      const stops = codes.map((c) => table.get(c));
+      // Callsigns get reused, so only trust a leg the aircraft is really near.
+      const here = vec(item.lat, item.lon);
+      let leg,
+        best = 1.15;
+      for (let i = 1; i < stops.length; i++) {
+        const [a, b] = [stops[i - 1], stops[i]];
+        if (!a || !b) continue;
+        const from = vec(a[4], a[5]),
+          to = vec(b[4], b[5]);
+        const detour =
+          (from.angleTo(here) + here.angleTo(to) - 0.02) / from.angleTo(to);
+        if (detour < best) [best, leg] = [detour, [a, b]];
+      }
+      if (!leg) return;
+      selected.route = leg.map((a) => a[1]).join(" to ");
+      L.showRoute(leg.map((a) => [a[4], a[5]]));
+      refreshCard();
+    });
+}
+function refreshCard() {
+  if (!selected) return;
+  if (selected.k === "place")
+    return showPlace(selected.lat, selected.lon, selected.title);
+  const now = L.latest(selected.k, selected.item);
+  if (!now || !L.enabled.has(selected.k)) return deselect();
+  selected.item = now;
+  now.route = selected.route;
+  for (const [k, v] of Object.entries(selected.more || {}))
+    now[k] = v ?? now[k];
+  card(...describe[selected.k](now), shape(selected.k, now));
+}
+function showPlace(lat, lon, title) {
+  const w = L.conditions(lat, lon);
+  if (!title && !Object.keys(w).length) return deselect();
+  selected = { k: "place", lat, lon, title };
+  card(
+    title || place(lat, lon),
+    title
+      ? place(lat, lon)
+      : w.radar
+        ? "Conditions now, NOAA"
+        : "Conditions now, NOAA GFS model",
+    [
+      [
+        "Temperature",
+        w.temperature == null
+          ? null
+          : `${n(w.temperature, "°C")} / ${n(w.temperature * 1.8 + 32, "°F")}`,
+      ],
+      [
+        (w.snow ? "Snow (as water)" : "Rain") + (w.radar ? ", radar" : ""),
+        w.rain == null ? null : w.rain < 0.1 ? "None" : n(w.rain, "mm/h", 1),
+      ],
+      [
+        "Wind",
+        w.wind == null
+          ? null
+          : `${n(w.wind * 3.6, "km/h")} from ${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(w.from / 45) % 8]}`,
+      ],
+      ["Cloud cover", n(w.cloud, "%")],
+    ],
+  );
+}
+
+// Search: live objects first, then cities.
+const fold = (s) =>
+  s
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
-async function search() {
-  const input = $("#query");
-  cities ??= fetch(import.meta.env.BASE_URL + "cities.json").then((r) => r.json());
+let cities;
+let moved = 0;
+function go(lat, lon, zoom, pace = 6) {
+  view.pace = pace;
+  moved = performance.now();
+  Object.assign(view, {
+    goalLat: Math.max(-89, Math.min(89, lat)),
+    goalLon: lon,
+  });
+  if (zoom) view.goalZoom = zoom;
+}
+$("#query").oninput = async (e) => {
+  const q = fold(e.target.value.trim()),
+    box = $("#results");
+  if (q.length < 2) return (box.innerHTML = "");
+  cities ??= fetch(BASE + "cities.json").then((r) => r.json());
   const list = await cities;
-  if (!input.isConnected) return;
-  const q = fold(input.value.trim());
-  let results = [
-    ["New York City", "US", 40.71, -74],
-    ["Tokyo", "JP", 35.68, 139.69],
-    ["London", "GB", 51.5, -0.12],
-    ["Sydney", "AU", -33.87, 151.2],
-    ["Cairo", "EG", 30, 31.2],
-    ["Rio de Janeiro", "BR", -22.9, -43.2],
-  ];
-  if (q) {
-    const pair = q.split(",").map(Number);
-    if (
-      pair.length === 2 &&
-      Math.abs(pair[0]) <= 90 &&
-      Math.abs(pair[1]) <= 180
-    )
-      results = [[q, "", ...pair]];
-    else {
-      const seen = new Set();
-      results = [...results, ...list]
-        .filter(([city, country]) => {
-          if (seen.has(city + country) || !fold(city).startsWith(q))
-            return false;
-          seen.add(city + country);
-          return true;
-        })
-        .sort((a, b) => a[0].length - b[0].length)
-        .slice(0, 12);
+  if (fold(e.target.value.trim()) !== q) return;
+  const found = L.find(q, fold).map(({ k, item }) => ({
+    label: describe[k](item)[0],
+    note: describe[k](item)[1],
+    run() {
+      go(
+        item.lat,
+        item.lon,
+        Math.max(view.goalZoom, k === "satellites" ? 1.5 : 7),
+        2.2,
+      );
+      select(k, item, true);
+    },
+  }));
+  const seen = new Set(),
+    exact = [];
+  for (const [city, country, lat, lon] of list
+    .filter(([c]) => fold(c).startsWith(q))
+    .sort((a, b) => a[0].length - b[0].length)) {
+    if (found.length >= 8) break;
+    if (seen.has(city + country)) continue;
+    seen.add(city + country);
+    // A city typed in full comes before ships that share its name.
+    (fold(city) === q ? exact : found).push({
+      label: city,
+      note: country,
+      run() {
+        go(lat, lon, 5, 2.2);
+        deselect();
+        showPlace(lat, lon, city);
+      },
+    });
+  }
+  found.unshift(...exact);
+  box.innerHTML =
+    found
+      .map(
+        (f) =>
+          `<button><span>${esc(f.label)}</span><small>${esc(f.note)}</small></button>`,
+      )
+      .join("") ||
+    "<p>Nothing found. Flights, ships and trains only appear while their layer is on.</p>";
+  [...box.querySelectorAll("button")].forEach((b, i) => {
+    b.onclick = () => {
+      box.innerHTML = "";
+      e.target.value = "";
+      found[i].run();
+    };
+  });
+};
+$("#query").onkeydown = (e) => {
+  if (e.key === "Enter") $("#results button")?.click();
+};
+
+// City labels
+const pool = Array.from({ length: 34 }, () => {
+  const el = document.createElement("span");
+  el.hidden = true;
+  $("#labels").append(el);
+  return el;
+});
+function drawLabels() {
+  let used = 0;
+  if (L.enabled.has("city")) {
+    const boxes = [],
+      floor = 7e6 / view.zoom ** 2;
+    for (const c of L.labels) {
+      if (used === pool.length || c[3] < floor) break;
+      const s = project((c.v ??= vec(c[1], c[2], 1.001)));
+      if (!s || s[1] < 74 || s[1] > innerHeight - inset.bottom + 40) continue;
+      const w = c[0].length * 6.6 + 12,
+        [x, y] = s;
+      if (
+        boxes.some(
+          (b) => Math.abs(b[1] - y) < 20 && x < b[0] + b[2] && b[0] < x + w,
+        )
+      )
+        continue;
+      boxes.push([x, y, w]);
+      const el = pool[used++];
+      el.hidden = false;
+      if (el.textContent !== c[0]) el.textContent = c[0];
+      el.style.transform = `translate(${x + 5}px,${y - 8}px)`;
     }
   }
-  $("#results").innerHTML =
-    results
-      .map(([city, country]) => button(city + "  " + country, "MapPin"))
-      .join("") || "<small>No matching location</small>";
-  $$("#results button").forEach(
-    (b, i) =>
-      (b.onclick = () => {
-        const [city, country, lat, lon] = results[i];
-        stop();
-        close();
-        s.cut = 0;
-        focus(lat, lon, 2.6);
-        note(
-          city + " " + country,
-          lat.toFixed(3) + "°, " + lon.toFixed(3) + "° · centered",
-        );
-      }),
-  );
+  for (; used < pool.length; used++) pool[used].hidden = true;
 }
-function play(speed) {
-  replay = null;
-  s.speed = speed;
-  s.live = false;
-  s.paused = false;
-  clock();
-}
-function jump(time) {
-  play(1);
-  s.time = time;
-  s.paused = true;
-  s.solar = true;
-  clock();
-}
-function live() {
-  play(1);
-  s.time = Date.now();
-  s.live = true;
-  clock();
-}
-function run(start, end, seconds) {
-  s.time = start;
-  play(Math.round((end - start) / 1000 / seconds));
-  replay = { start, end, seconds };
-  clock();
-}
-function pause() {
-  s.paused = !s.paused;
-  s.live = false;
-  clock();
-}
-function reset() {
-  replay = null;
-  mode(0);
-  focus(21, 28);
-  s.spin = true;
-  s.stars = true;
-  s.solar = false;
-  s.cloud = 0.87;
-  s.detail = true;
-  live();
-}
-function hide() {
-  close();
-  $("main").hidden = !$("main").hidden;
-  $("#show").hidden = !$("main").hidden;
-}
-const shots = [
-  [
-    0,
-    29,
-    18,
-    1.07,
-    "The Blue Marble",
-    "Clouds trace the moving edge of sunlight over the Sahara.",
-  ],
-  [
-    1,
-    36,
-    42,
-    1.34,
-    "Connected world",
-    "Simulated flights link the cities of Europe and Asia.",
-  ],
-  [
-    3,
-    32,
-    -49,
-    1.38,
-    "North Atlantic",
-    "The Gulf Stream carries warm water northeast from Florida.",
-  ],
-  [
-    4,
-    11,
-    -125,
-    0.64,
-    "Low Earth orbit",
-    "Illustrative orbital paths surround Earth. The ISS uses SGP4.",
-  ],
-  [
-    8,
-    -7,
-    -58,
-    1.28,
-    "Amazon basin",
-    "Seasonal vegetation and precipitation shape this vast watershed.",
-  ],
-  [
-    7,
-    5,
-    128,
-    1.14,
-    "Pacific Ring of Fire",
-    "Earthquake epicenters and volcanic regions trace plate boundaries.",
-  ],
-  [
-    5,
-    10,
-    34,
-    1.18,
-    "Heat across latitudes",
-    "An illustrative temperature gradient from equator to pole.",
-  ],
-  [
-    9,
-    51,
-    6,
-    1.6,
-    "After dark",
-    "Night lights reveal the dense urban corridors of western Europe.",
-  ],
-];
-function tick(delta) {
-  if (replay && s.time >= replay.end) {
-    s.time = replay.end;
-    replay = null;
-    s.paused = true;
-    s.speed = 1;
-  }
-  if (s.time > Date.UTC(2200, 0) || s.time < Date.UTC(1800, 0)) live();
-  if (s.auto) {
-    if (!s.paused) tourTime += Math.min(delta, 1);
-    const index = Math.floor(tourTime / 15) % shots.length;
-    const [m, lat, lon, z, title, description] = shots[index];
-    if (index !== shot) {
-      mode(m, false);
-      shot = index;
-      note(title, description);
-    }
-    focus(
-      lat + 4 * Math.sin(tourTime * 0.15),
-      lon + ((tourTime % 15) - 7) * 1.45,
-      z + 0.09 * Math.sin(tourTime * 0.29),
-    );
-  }
-  layers(s);
-  if (target) {
-    if (target === "Sunrise") focus(0, geo(U.sun.value)[1] - 90, view.goalZoom);
-    else if (target.o.position.length())
-      focus(...geo(target.o.position), view.goalZoom);
-  }
-}
-$$("[data-panel]").forEach((b) => (b.onclick = () => open(b.dataset.panel)));
-$("#close").onclick = close;
-$("#prev").onclick = () => mode(s.mode - 1);
-$("#next").onclick = () => mode(s.mode + 1);
-$("#live").onclick = $("#now").onclick = () => {
-  close();
-  live();
-};
-$("#pause").onclick = pause;
-$("#back").onclick = () =>
-  play(s.speed >= 0 ? -1 : Math.max(-10000, s.speed * 10));
-$("#forward").onclick = () =>
-  play(s.speed < 0 ? 1 : Math.min(10000, s.speed * 10));
-$("#scrub").oninput = (e) => jump(base + e.target.value * 1000);
-$("#hide").onclick = $("#show").onclick = hide;
-$("#north").onclick = reset;
-$("#full").onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
-  } catch {
-    note("Fullscreen unavailable", "Use your browser’s fullscreen command.");
-  }
-};
-$("#auto").onclick = () => {
-  close();
-  if (s.auto) {
-    stop();
-    return;
-  }
-  stop();
-  shot = -1;
-  tourTime = 0;
-  s.auto = true;
-  s.paused = false;
-  $("#auto").classList.add("on");
-};
+
+// Camera controls
+const zoom = (f) =>
+  (view.goalZoom = Math.max(0.45, Math.min(16, view.goalZoom * f)));
+$("#plus").innerHTML = icon(Plus);
+$("#minus").innerHTML = icon(Minus);
+$("#locate").innerHTML = icon(LocateFixed);
+$("#plus").onclick = () => zoom(1.4);
+$("#minus").onclick = () => zoom(1 / 1.4);
 $("#locate").onclick = () => {
-  const fail = () =>
-    note("Location unavailable", "Allow location access or search for a city.");
+  const fail = () => {
+    deselect();
+    card(
+      "Location unavailable",
+      "Allow location access, or search for your city.",
+      [],
+    );
+  };
   if (!navigator.geolocation) return fail();
   navigator.geolocation.getCurrentPosition(
     ({ coords: c }) => {
-      stop();
-      close();
-      focus(c.latitude, c.longitude, 3);
+      go(c.latitude, c.longitude, 5, 2.2);
+      deselect();
+      showPlace(c.latitude, c.longitude, "Your location");
     },
     fail,
     { timeout: 8000 },
   );
 };
-function zoom(factor) {
-  view.goalZoom = Math.max(0.41, Math.min(12, view.goalZoom * factor));
-}
-$("#plus").onclick = () => zoom(1.3);
-$("#minus").onclick = () => zoom(1 / 1.3);
 const canvas = $("#space"),
   pointers = new Map();
 let origin,
   dragged = false;
-function separation() {
+const separation = () => {
   const [a, b] = pointers.values();
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-}
+};
 canvas.onwheel = (e) => {
   e.preventDefault();
-  if (s.auto) stop();
   zoom(Math.exp(-e.deltaY * 0.0014));
 };
 canvas.onpointerdown = (e) => {
@@ -929,7 +527,7 @@ canvas.onpointerdown = (e) => {
   pointers.set(e.pointerId, e);
   origin = e;
   dragged = pointers.size > 1;
-  if (panel && panel !== panels[3]) close();
+  document.activeElement?.blur();
 };
 canvas.onpointermove = (e) => {
   const prev = pointers.get(e.pointerId);
@@ -940,51 +538,109 @@ canvas.onpointermove = (e) => {
     if (before > 0) zoom(separation() / before);
     return;
   }
-  if (Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 3)
+  if (Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 4)
     dragged = true;
   if (dragged) {
-    stop();
-    const f = 138 / (Math.min(innerWidth, innerHeight) * view.zoom);
-    focus(
+    following = null;
+    const f = 116 / (Math.min(innerWidth, innerHeight) * view.zoom);
+    go(
       view.goalLat + (e.clientY - prev.clientY) * f,
       view.goalLon - (e.clientX - prev.clientX) * f,
-      view.goalZoom,
     );
   }
   pointers.set(e.pointerId, e);
 };
 canvas.onpointerup = (e) => {
   pointers.delete(e.pointerId);
-  if (!dragged) follow(pick(e.clientX, e.clientY));
+  if (dragged) return;
+  const hit = L.pick(e.clientX, e.clientY, e.pointerType === "touch" ? 24 : 14);
+  if (hit) {
+    // Fly to moving things and stay with them.
+    const moving = L.layers[hit.k].every && hit.k !== "clouds";
+    if (moving)
+      go(
+        ...geo(where(hit.item)),
+        Math.max(view.goalZoom, hit.k === "satellites" ? 1.5 : 5),
+        2.6,
+      );
+    return select(hit.k, hit.item, moving);
+  }
+  deselect();
+  const at = unproject(e.clientX, e.clientY);
+  if (at) showPlace(...at);
 };
 canvas.onpointercancel = (e) => pointers.delete(e.pointerId);
 document.onkeydown = (e) => {
   if (e.key === "Escape") {
-    if ($("main").hidden) hide();
-    else if (panel) close();
-    else stop();
-    return;
+    $("#results").innerHTML = "";
+    return deselect();
   }
-  if (e.target.tagName === "INPUT" && e.target.id !== "scrub") return;
-  const fn = {
-    " ": pause,
-    h: hide,
-    f: $("#full").onclick,
-    "/": () => open("Search"),
+  if (e.target.matches("input[type=search]") || e.metaKey || e.ctrlKey) return;
+  const step = 12 / view.zoom;
+  const act = {
+    "/": () => $("#query").focus(),
     "+": () => zoom(1.25),
+    "=": () => zoom(1.25),
     "-": () => zoom(0.8),
-    ArrowRight: $("#next").onclick,
-    ArrowLeft: $("#prev").onclick,
+    ArrowLeft: () => go(view.goalLat, view.goalLon - step),
+    ArrowRight: () => go(view.goalLat, view.goalLon + step),
+    ArrowUp: () => go(view.goalLat + step, view.goalLon),
+    ArrowDown: () => go(view.goalLat - step, view.goalLon),
   }[e.key];
-  if (fn) {
+  if (act) {
     e.preventDefault();
-    fn();
+    act();
   }
 };
-setInterval(() => {
-  if (panel === panels[1]) pulse();
-  if (panel === panels[0])
-    for (const k of Object.keys(layerSource))
-      $("#feed" + k).textContent = source(k);
-}, 1200);
-setInterval(updateFeeds, 300000);
+
+// Layout
+function layout() {
+  const dock = $("#dock"),
+    w = Math.max($("#tiles").scrollWidth, 1);
+  stage.resize(w, dock.clientHeight);
+  hero.resize($("#hero").clientWidth || 288, $("#hero").clientHeight || 130);
+  inset.top = innerWidth < 720 ? 64 : 34;
+  inset.bottom = $("footer").offsetHeight - 10;
+  resize();
+}
+addEventListener("resize", layout);
+document.fonts?.ready.then(layout);
+layout();
+
+let last = performance.now(),
+  slow = 0,
+  drawn = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.4);
+  last = now;
+  L.update(dt);
+  if (following && selected) go(...geo(where(selected.item)), 0, view.pace);
+  else if (
+    !still.matches &&
+    !selected &&
+    view.goalZoom < 1.6 &&
+    !pointers.size &&
+    now - moved > 5000
+  )
+    view.goalLon += dt * 1.1;
+  render(dt);
+  drawLabels();
+  const at =
+    selected && selected.k !== "place" && project(where(selected.item));
+  $("#ring").hidden = !at;
+  if (at) $("#ring").style.transform = `translate(${at[0]}px,${at[1]}px)`;
+  if (now - drawn > 32) {
+    const step = Math.min((now - drawn) / 1000, 0.1);
+    drawn = now;
+    stage.render(step, still.matches);
+    if (hero.kind && !$("#card").hidden) hero.render(step, still.matches);
+  }
+  if (now > slow) {
+    slow = now + 1000;
+    $("#clock").textContent = new Date().toISOString().slice(11, 19) + " UTC";
+    status();
+    refreshCard();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
