@@ -58,35 +58,71 @@ const saved = (() => {
   "city",
   "daynight",
 ];
-$("#tiles").insertAdjacentHTML(
+// Layers sit in three groups. Opening one shows its layers above the group names.
+const groups = {
+  Traffic: ["planes", "ships", "trains", "satellites"],
+  Weather: ["clouds", "precipitation", "wind", "temperature"],
+  Map: ["daynight", "city", "airports", "ports", "rail"],
+};
+$("#groups").innerHTML = Object.keys(groups)
+  .map(
+    (g) =>
+      `<button class="group" data-group="${g}" aria-expanded="false" aria-controls="tray-${g}"><span class="art"></span><b>${g}</b><small></small></button>`,
+  )
+  .join("");
+$("#dock").insertAdjacentHTML(
   "beforeend",
-  Object.entries(L.layers)
+  Object.entries(groups)
     .map(
-      ([k, l]) =>
-        `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b class="unseen">${l.name}</b><small></small></button>`,
+      ([g, keys]) =>
+        `<div class="tray" id="tray-${g}" role="group" aria-label="${g} layers" hidden>` +
+        keys
+          .map((k) => {
+            const l = L.layers[k];
+            return `<button class="tile" data-layer="${k}" style="--c:${l.color}" aria-label="${l.name}" aria-pressed="${saved.includes(k)}"><span class="art"></span><b>${l.short || l.name}</b><small></small></button>`;
+          })
+          .join("") +
+        "</div>",
     )
     .join(""),
 );
 const tiles = [...document.querySelectorAll(".tile")],
   stage = new Stage($("#stage"));
+// Hidden art has no width, so its scene is not drawn.
+const artOf = (el) => {
+  const art = el.querySelector(".art");
+  return () =>
+    art.offsetWidth && art.offsetHeight
+      ? {
+          x: art.offsetLeft,
+          y: art.offsetTop,
+          w: art.offsetWidth,
+          h: art.offsetHeight,
+        }
+      : null;
+};
+const groupButtons = [...document.querySelectorAll(".group")];
+let opened = null;
+function openGroup(g) {
+  opened = g;
+  $("#dock").classList.toggle("open", !!g);
+  for (const el of groupButtons) {
+    const on = el.dataset.group === g;
+    el.setAttribute("aria-expanded", on);
+    $("#tray-" + el.dataset.group).hidden = !on;
+  }
+  layout();
+}
+for (const el of groupButtons) {
+  const g = el.dataset.group;
+  el.scene = stage.add(groups[g][0], artOf(el));
+  el.onclick = () => openGroup(opened === g ? null : g);
+  el.onpointerenter = (e) => (el.scene.hover = e.pointerType === "mouse");
+  el.onpointerleave = () => (el.scene.hover = false);
+}
 for (const el of tiles) {
-  const k = el.dataset.layer,
-    art = el.querySelector(".art"),
-    dock = $("#dock");
-  const item = stage.add(k, () => {
-    const x = el.offsetLeft;
-    if (
-      x + el.offsetWidth < dock.scrollLeft ||
-      x > dock.scrollLeft + dock.clientWidth
-    )
-      return null;
-    return {
-      x: art.offsetLeft,
-      y: art.offsetTop,
-      w: art.offsetWidth,
-      h: art.offsetHeight,
-    };
-  });
+  const k = el.dataset.layer;
+  const item = stage.add(k, artOf(el));
   const set = (on) => {
     item.on = on;
     el.setAttribute("aria-pressed", on);
@@ -112,15 +148,6 @@ for (const el of tiles) {
   el.onfocus = () => el.matches(":focus-visible") && preview();
   el.onpointerleave = el.onblur = () => (item.hover = false);
 }
-// The strip scrolls sideways with a normal mouse wheel too.
-$("#dock").addEventListener(
-  "wheel",
-  (e) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX))
-      $("#dock").scrollLeft += e.deltaY;
-  },
-  { passive: true },
-);
 const number = (x) => x.toLocaleString("en-US");
 // Text lives in one panel, opened with the info button.
 $("#info").innerHTML = Object.entries(L.layers)
@@ -162,6 +189,21 @@ function status() {
     const row = $(`[data-info=${k}]`);
     row.hidden = !on;
     write(row.children[1], text);
+  }
+  // A closed group still says how many layers are on, and if one has failed.
+  for (const el of groupButtons) {
+    const on = groups[el.dataset.group].filter((k) => L.enabled.has(k)),
+      bad = on.filter((k) => L.state[k]?.error);
+    el.scene.on = on.length > 0;
+    el.classList.toggle("bad", bad.length > 0);
+    write(
+      el.lastElementChild,
+      bad.length
+        ? bad.length + " offline"
+        : on.length
+          ? on.length + " on"
+          : "Off",
+    );
   }
   for (const a of $("#credit").children)
     a.hidden = !L.enabled.has(a.dataset.for);
@@ -619,6 +661,10 @@ canvas.onpointercancel = (e) => pointers.delete(e.pointerId);
 document.onkeydown = (e) => {
   if (e.key === "Escape") {
     $("#results").innerHTML = "";
+    if (!selected && opened) {
+      groupButtons.find((el) => el.dataset.group === opened).focus();
+      openGroup(null);
+    }
     return deselect();
   }
   if (e.target.matches("input[type=search]") || e.metaKey || e.ctrlKey) return;
@@ -641,9 +687,7 @@ document.onkeydown = (e) => {
 
 // Layout
 function layout() {
-  const dock = $("#dock"),
-    w = Math.max($("#tiles").scrollWidth, 1);
-  stage.resize(w, dock.clientHeight);
+  stage.resize($("#dock").clientWidth, $("#dock").clientHeight);
   hero.resize($("#hero").clientWidth || 288, $("#hero").clientHeight || 130);
   inset.top = innerWidth < 720 ? 40 : 24;
   inset.bottom = $("footer").offsetHeight - 10;

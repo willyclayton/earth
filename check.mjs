@@ -90,6 +90,7 @@ async function open(layers, live, context) {
   return p;
 }
 const tile = (p, k) => p.locator(`[data-layer=${k}]`);
+const group = (p, g) => p.locator(`[data-group=${g}]`);
 const until = (p, k, text) =>
   p.waitForFunction(
     ([k, text]) =>
@@ -142,6 +143,8 @@ async function working() {
   await until(p, "ships", "2");
   await until(p, "airports", "3,");
   // Hovering a layer shows its count; the rest is behind the info button.
+  assert.equal(await tile(p, "ships").isVisible(), false);
+  await group(p, "Traffic").click();
   await tile(p, "ships").hover();
   await p.waitForFunction(() =>
     document.querySelector("#pop.on")?.innerText.match(/2\s+Cargo ships/),
@@ -176,8 +179,20 @@ async function working() {
   assert.match(await p.innerText("#details"), /Tokyo/);
   assert.equal(await p.isVisible("#hero"), false);
   await p.setViewportSize({ width: 390, height: 600 });
+  // One group is open at a time, and Escape closes it.
+  await group(p, "Map").click();
+  assert.equal(await tile(p, "ships").isVisible(), false);
   await tile(p, "daynight").click();
   assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
+  await p.keyboard.press("Escape"); // the city's card
+  await p.keyboard.press("Escape");
+  assert.equal(await tile(p, "daynight").isVisible(), false);
+  // Open search stays clear of the zoom buttons.
+  await p.focus("#query");
+  await p.waitForTimeout(500);
+  const search = await p.locator("#search").boundingBox(),
+    zoom = await p.locator("#zoom").boundingBox();
+  assert.ok(search.x + search.width < zoom.x);
   assert.deepEqual(p.errors, []);
 }
 // One tap must be enough, and nothing may change before the tap completes.
@@ -200,6 +215,7 @@ async function touch() {
         .querySelector("[data-layer=ships]")
         .addEventListener(type, () => log.push(type));
   });
+  await group(p, "Traffic").tap();
   await tile(p, "ships").tap();
   assert.equal(await tile(p, "ships").getAttribute("aria-pressed"), "true");
   const log = await p.evaluate(() => window.log);
@@ -253,6 +269,11 @@ async function offline() {
   ];
   const p = await open(keys, false);
   for (const k of keys) await until(p, k, "Offline");
+  assert.equal(
+    await group(p, "Traffic").locator("small").textContent(),
+    "4 offline",
+  );
+  await group(p, "Traffic").click();
   await tile(p, "ships").click();
   assert.equal(await tile(p, "ships").locator("small").textContent(), "");
   assert.deepEqual(p.errors, []);

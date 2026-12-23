@@ -34,6 +34,7 @@ export const layers = {
   },
   ships: {
     name: "Cargo ships",
+    short: "Ships",
     color: "#45c8ff",
     every: 15000,
     source: [
@@ -69,6 +70,7 @@ export const layers = {
   wind: { name: "Wind", color: "#a9f0ff", weather: true, source: NOAA },
   clouds: {
     name: "Clouds and storms",
+    short: "Clouds",
     color: "#ffffff",
     weather: true,
     every: 15 * MINUTE,
@@ -81,6 +83,7 @@ export const layers = {
   },
   ports: {
     name: "Ports and lanes",
+    short: "Ports",
     color: "#2fb5e0",
     source: [
       "Natural Earth and Benden 2022",

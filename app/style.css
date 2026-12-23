@@ -283,19 +283,20 @@ footer {
 #info a {
   color: var(--text);
 }
+/* Reversed, so the open group's layers show above but come next with Tab. */
 #dock {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  pointer-events: auto;
-}
-#tiles {
   position: relative;
   display: flex;
-  width: max-content;
-  min-width: 100%;
+  flex-direction: column-reverse;
+}
+#groups,
+.tray {
+  display: flex;
   justify-content: center;
-  padding: 0 12px;
+}
+#groups {
+  gap: 8px;
+  padding: 0 8px;
 }
 #stage {
   position: absolute;
@@ -303,15 +304,57 @@ footer {
   top: 0;
   pointer-events: none;
 }
+.group,
 .tile {
-  flex: 0 1 88px;
-  min-width: 64px;
-  padding: 0 2px 4px;
   display: grid;
   justify-items: center;
+  align-content: end;
   border-radius: 14px;
   color: var(--muted);
+  pointer-events: auto;
   transition: color 0.25s;
+}
+.group {
+  flex: 0 1 128px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 2px 4px;
+  color: var(--text);
+}
+.group .art {
+  width: 100%;
+  height: 58px;
+}
+.group b {
+  font-weight: 600;
+}
+.group small {
+  font: 11px/15px var(--mono);
+  color: var(--muted);
+}
+/* With a group open, the names alone act as tabs. */
+.open .group {
+  color: var(--muted);
+}
+.open .group .art {
+  display: none;
+}
+.open .group[aria-expanded="true"] {
+  color: var(--text);
+  background: #ffffff14;
+}
+.tray {
+  padding: 0 6px 8px;
+}
+.tile {
+  flex: 0 1 100px;
+  min-width: 0;
+  padding: 0 2px 4px;
+}
+.tile b {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .tile .art {
   width: 100%;
@@ -351,7 +394,8 @@ footer {
     opacity: 0.35;
   }
 }
-.tile.bad small {
+.tile.bad small,
+.group.bad small {
   color: var(--bad);
 }
 #ring {
@@ -453,19 +497,17 @@ footer {
     top: max(16px, env(safe-area-inset-top));
     translate: none;
   }
-  /* Every layer fits on screen, seven to a row. */
-  #tiles {
-    flex-wrap: wrap;
-    padding: 0 6px;
-    width: 100%;
+  /* Open search stops short of the zoom buttons. */
+  #search:focus-within,
+  #search:has(#results button) {
+    width: calc(100vw - 80px);
   }
-  .tile {
-    flex: 0 0 14.28%;
-    min-width: 0;
-    padding: 0;
-  }
+  .group .art,
   .tile .art {
-    height: 42px;
+    height: 48px;
+  }
+  .tile b {
+    font-size: 11px;
   }
   .tile small {
     font-size: 10px;
