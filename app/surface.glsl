@@ -2,6 +2,9 @@ varying vec3 pos;
 varying vec2 st;
 uniform sampler2D dayMap,nightMap,heightMap,waterMap,cloudMap,tempMap,rainMap,radarMap,irMap,skinMap;
 uniform vec3 sun;
+uniform sampler2D localMap,skyCloud;
+uniform vec3 localRect;
+uniform float detail,art,night;
 uniform vec4 radarBox;
 uniform float daynight,lights,clouds,observed,heat,rain,time;
 // Cloud from infrared: how much colder the cloud top is than the ground below.
@@ -41,6 +44,14 @@ void main(){
  vec3 col=mix(pow(land,vec3(1.13))*vec3(1.06,1.05,1.),ocean,sea);
  vec2 grad=vec2(h-texture2D(heightMap,st+vec2(.0005,0.)).r,h-texture2D(heightMap,st+vec2(0.,.001)).r);
  col*=clamp(1.+dot(grad,vec2(-2.,1.5)),.54,1.45);
+ if(detail>0.){
+   vec2 delta=st-localRect.xy;
+   delta.x=fract(delta.x+.5)-.5;
+   vec2 tileUV=.5+delta*vec2(1.,.5)*localRect.z;
+   float edge=max(abs(tileUV.x-.5),abs(tileUV.y-.5));
+   vec3 region=texture2D(localMap,tileUV).rgb;
+   col=mix(col,region*1.09,detail*(1.-smoothstep(.4,.5,edge)));
+ }
  float d=dot(n,sun);
  float day=mix(1.,smoothstep(-.10,.12,d),daynight);
  float power=mix(.62,pow(max(0.,d),.5),daynight);
@@ -63,6 +74,28 @@ void main(){
  lit=min(lit/(1.+.28*lit),.97);
  col=mix(dark,lit,day);
  vec3 lamps=vec3(1.,.66,.3)*(city*1.5+city*city*3.)*lights*(1.-day)*(1.-.6*cloud);
+ if(art>0.){
+   vec2 q=st+vec2(time*.00016,0.);
+   float c=texture2D(skyCloud,q).r;
+   float shadow=texture2D(skyCloud,q+vec2(-.0018,.002)).r;
+   float fine=texture2D(skyCloud,q*1.7+vec2(0.,time*.00023)).r;
+   float cover=clamp((c*1.23+fine*.09-.055)*.87,0.,1.)*(1.-detail);
+   vec3 surface=mix(pow(land,vec3(1.13))*vec3(1.08,1.06,1.),ocean*1.18,sea);
+   surface=mix(surface,col,detail);
+   surface*=1.-shadow*.42*(1.-detail);
+   surface+=vec3(1.,.87,.68)*pow(max(dot(reflect(-sun,n),v),0.),45.)*.52*sea;
+   surface=mix(surface,vec3(.94,.97,1.)*(1.1+.45*(c-shadow)),cover);
+   float daylit=smoothstep(-.16,.28,d);
+   vec3 low=surface*vec3(.032,.052,.094)+vec3(.005,.011,.023);
+   vec3 high=surface*(.21+pow(max(.0,d),.47)*.92)*mix(vec3(1.,.63,.4),vec3(1.),smoothstep(.0,.36,d));
+   col=mix(low,high,daylit)+vec3(.012,.061,.13)*daylit;
+   col+=vec3(.16,.37,.65)*pow(rim,4.)*max(0.,d+.35);
+   lamps=vec3(1.,.665,.31)*city*4.6*lights*(1.-daylit)*(1.-.65*cover);
+ }
+ if(night>0.){
+   col=dark*.64;
+   lamps=vec3(1.,.65,.32)*city*4.*lights;
+ }
  // Data colours keep their value on the night side so the legend stays true.
  float c=texture2D(tempMap,g).r*127.5-70.;
  float luma=dot(land,vec3(.3,.6,.1));

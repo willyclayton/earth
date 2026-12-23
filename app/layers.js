@@ -2,6 +2,7 @@ import * as T from "three";
 import { json2satrec, propagate, gstime, eciToGeodetic } from "satellite.js";
 import {
   scene,
+  project,
   vec,
   D,
   U,
@@ -12,7 +13,7 @@ import {
   maxTexture,
 } from "./world";
 import * as models from "./models";
-import { Markers, lineLayer, arc, tickClock } from "./markers";
+import { where, Markers, lineLayer, arc, tickClock } from "./markers";
 import * as feeds from "./feeds";
 import {
   field,
@@ -713,10 +714,27 @@ export function conditions(lat, lon) {
 }
 const ease = (u, to, dt) =>
   (u.value += (to - u.value) * (1 - Math.exp(-dt * 4)));
+let nextGather = 0;
+export function modelLocations() {
+  const out = [];
+  for (const m of Object.values(markers)) {
+    if (!m.group.visible || !m.solid?.visible) continue;
+    for (const item of m.models || []) {
+      const xy = project(where(item));
+      if (xy) out.push(xy);
+    }
+  }
+  return out;
+}
 export function update(dt) {
   tickClock();
   const on = (k) => +(enabled.has(k) && !!state[k]?.text && !state[k].error);
-  for (const [k, m] of Object.entries(markers)) m.update(on(layerOf(k)), dt);
+  const reserved = [];
+  const now = performance.now();
+  const redraw = now > nextGather;
+  if (redraw) nextGather = now + 175;
+  for (const [k, m] of Object.entries(markers))
+    m.update(on(layerOf(k)), dt, reserved, redraw);
   for (const [k, list] of Object.entries(objects))
     for (const o of list) o.visible = !!on(k);
   ease(U.daynight, +enabled.has("daynight"), dt);
@@ -755,4 +773,24 @@ export function find(q, fold) {
         if (out.length >= 5) return out;
       }
   return out;
+}
+
+// Keep the nearest few per feed so aircraft never crowd out other types.
+export function nearby(lat, lon) {
+  const center = vec(lat, lon);
+  const found = [];
+  for (const key of ["planes", "ships", "station", "satellites", "trains"]) {
+    const k = layerOf(key);
+    if (!enabled.has(k) || state[k]?.error) continue;
+    const nearest = [];
+    for (const item of markers[key].items) {
+      const km = Math.round(center.angleTo(item.pos) * 6371);
+      if (nearest.length >= 4 && km >= nearest.at(-1).km) continue;
+      nearest.push({ k, item, km });
+      nearest.sort((a, b) => a.km - b.km);
+      if (nearest.length > 4) nearest.pop();
+    }
+    found.push(...nearest);
+  }
+  return found.sort((a, b) => a.km - b.km);
 }

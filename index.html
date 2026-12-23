@@ -13,66 +13,167 @@
       content="Aircraft, ships, trains, satellites and current weather on one globe."
     />
     <link rel="icon" href="/earth/dist/logo.svg" />
-    <script type="module" crossorigin src="/earth/dist/assets/index-DaUyTUz0.js"></script>
-    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-B85Bhr5l.css">
+    <script type="module" crossorigin src="/earth/dist/assets/index-D_GSdvfv.js"></script>
+    <link rel="stylesheet" crossorigin href="/earth/dist/assets/index-DH-wPxRA.css">
   </head>
   <body>
     <canvas
       id="space"
       aria-label="Globe. Drag to turn, scroll or pinch to zoom, select a marker or place for details."
     ></canvas>
-    <div id="labels" aria-hidden="true"></div>
+    <div id="labels"></div>
     <div id="loading"><small>Earth Machine</small></div>
     <div id="ring" hidden></div>
     <h1 class="unseen">Earth Machine</h1>
-    <div id="search">
-      <label for="query" id="glass"></label>
-      <input
-        id="query"
-        type="search"
-        aria-label="Find a city, flight, ship or train"
-        autocomplete="off"
-      />
-      <div id="results"></div>
-    </div>
-    <div id="zoom">
-      <button id="plus" aria-label="Zoom in"></button>
-      <button id="minus" aria-label="Zoom out"></button>
-      <button id="locate" aria-label="Go to my location"></button>
-      <button
-        id="about"
-        aria-label="Sources and update times"
-        aria-expanded="false"
-      ></button>
-    </div>
-    <section id="card" hidden aria-live="polite">
-      <canvas id="hero" hidden></canvas>
-      <div id="details"></div>
-      <button id="close" aria-label="Close details"></button>
-    </section>
-    <section id="info" hidden></section>
-    <footer>
-      <p id="pop" aria-hidden="true"><b></b><span></span></p>
-      <div id="legend"></div>
-      <div id="dock">
-        <div id="tiles"><canvas id="stage"></canvas></div>
-      </div>
-      <p id="credit">
-        <a
-          data-for="planes"
-          href="https://adsb.fi"
-          target="_blank"
-          rel="noopener"
-          >adsb.fi</a
-        >
-        <a
-          data-for="ships"
-          href="https://openwaters.io/ais/#license"
-          target="_blank"
-          rel="noopener"
-          >Open Waters AIS</a
-        >
-      </p>
-    </footer>
+    <main>
+      <header>
+        <button class="brand" title="Reset Earth">
+          <img src="/earth/dist/logo.svg" alt="" /><span
+            >EARTH <strong>MACHINE</strong></span
+          >
+        </button>
+        <nav class="tabs glass">
+          <button id="explore" aria-expanded="false">
+            <b data-icon="Compass"></b>Explore
+          </button>
+          <button id="layers"><b data-icon="Layers"></b>Layers</button>
+          <button id="follow"><b data-icon="Focus"></b>Track</button>
+        </nav>
+        <div class="tools">
+          <div id="search">
+            <label for="query" id="glass"></label>
+            <input
+              id="query"
+              type="search"
+              aria-label="Find a city, flight, ship or train"
+              autocomplete="off"
+            />
+            <div id="results"></div>
+          </div>
+          <button
+            id="about"
+            aria-label="Sources and update times"
+            aria-expanded="false"
+          ></button
+          ><i></i
+          ><button
+            id="full"
+            title="Fullscreen (F)"
+            data-icon="Maximize"
+          ></button>
+        </div>
+      </header>
+      <section class="view">
+        <button id="north" title="Return to initial view">
+          <span>N</span
+          ><svg viewBox="-25 -25 50 50">
+            <circle
+              r="22"
+              fill="none"
+              stroke="#98abc477"
+              stroke-dasharray="1 3.32"
+              stroke-width="3"
+            />
+            <path d="M0 -17 5 3 0 0 -5 3Z" fill="var(--cyan)" />
+            <path d="M0 17 5 3 0 0 -5 3Z" fill="#b1beca" />
+          </svg>
+        </button>
+        <div class="glass zoom">
+          <button id="plus" data-icon="Plus" title="Zoom in"></button><i></i
+          ><button id="minus" data-icon="Minus" title="Zoom out"></button>
+        </div>
+        <button
+          id="locate"
+          title="Find my location"
+          data-icon="LocateFixed"
+          class="glass"
+        ></button>
+      </section>
+      <section id="dock" class="glass tray" hidden>
+        <div class="heading">
+          Layers<button title="Close layers" data-icon="X"></button>
+        </div>
+        <div id="tiles"></div>
+      </section>
+      <section id="track" class="glass tray" hidden>
+        <div class="heading">
+          Track<button title="Close tracking" data-icon="X"></button>
+        </div>
+        <div id="tracks"></div>
+      </section>
+      <section id="gallery" class="glass tray" hidden>
+        <div class="heading">
+          Scenes<button title="Close scenes" data-icon="X"></button>
+        </div>
+        <div id="all"></div>
+      </section>
+      <section id="card" hidden aria-live="polite">
+        <canvas id="hero" hidden></canvas>
+        <div id="details"></div>
+        <button id="close" aria-label="Close details"></button>
+      </section>
+      <section id="info" class="glass" hidden></section>
+      <footer>
+        <p id="pop" aria-hidden="true"><b></b><span></span></p>
+        <div id="legend"></div>
+        <div class="above">
+          <div class="position">
+            <div class="clock">
+              <button id="live" title="Current UTC & data sources"></button
+              ><span id="clock"></span>
+            </div>
+
+            <div><b data-icon="Scan"></b><span id="coords"></span></div>
+            <div><b data-icon="Mountain"></b><span id="alt"></span></div>
+          </div>
+          <div class="mode">
+            <button
+              id="prev"
+              data-icon="ChevronLeft"
+              title="Previous mode"
+            ></button>
+            <div id="scenes"></div>
+            <button
+              id="next"
+              data-icon="ChevronRight"
+              title="Next mode"
+            ></button>
+          </div>
+          <div class="actions">
+            <button class="glass" id="auto">
+              <b data-icon="Play"></b><span>Autopilot</span></button
+            ><button
+              class="glass"
+              id="hide"
+              data-icon="EyeOff"
+              title="Hide interface (H)"
+            ></button>
+          </div>
+        </div>
+        <p id="credit">
+          <a
+            data-for="planes"
+            href="https://adsb.fi"
+            target="_blank"
+            rel="noopener"
+            >adsb.fi</a
+          >
+          <a
+            data-for="ships"
+            href="https://openwaters.io/ais/#license"
+            target="_blank"
+            rel="noopener"
+            >Open Waters AIS</a
+          >
+        </p>
+      </footer>
+    </main>
+    <button
+      id="show"
+      class="glass"
+      hidden
+      data-icon="Eye"
+      title="Show controls"
+    ></button>
   </body>
 </html>

@@ -1,6 +1,8 @@
 # Earth Machine
 
-Aircraft, ships, trains, satellites and current weather on one 3D globe. Nothing is simulated: if a feed is down, its layer says so and shows nothing.
+An interactive 3D globe with nine scenes. Open **Explore** for the full gallery, use the strip for quick changes, or select **Autopilot** for a camera tour. Drag to turn, pinch or scroll to zoom, and tap a city to fly closer. The logo or compass returns home. H hides the controls and F toggles fullscreen.
+
+The opening Earth scene uses cinematic lighting, a cloud texture, and decorative satellites and Moon. The satellites open **Orbit**, which uses live orbital elements. Select the Moon to inspect the lunar surface. **Night** uses a static map of lights. These views are illustrative. **Layers** controls real data and reference maps independently. **Track** lists nearby reported objects. Select one for its details and a follow camera, then drag to release. The app leaves live layers empty if the provider is unavailable.
 
 ```sh
 npm ci
@@ -45,6 +47,12 @@ The aircraft feed cannot be read straight from a browser. `relay/api/planes.js` 
 
 adsb.fi data is for personal, non-commercial use. Open Waters AIS is free for non-commercial use, must be credited, and is not for navigation.
 
+## Imagery and credits
+
+Regional views request [NASA GIBS](https://www.earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs) Blue Marble shaded relief tiles as you zoom. The July 2004 mosaic provides regional detail up to approximately 500 m per pixel. If the tiles cannot load the bundled globe remains available. The app does not provide street-level imagery.
+
+Scene photography includes NASA [ISS056-E-201225](https://images.nasa.gov/details/iss056e201225). Other previews are [Unsplash](https://unsplash.com/license) photos. Their filenames under `app/public/scenes` correspond to `https://images.unsplash.com/photo-{id}`.
+
 ## Attribution
 
-Earth, night and star textures: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0, adapted. Elevation: [WebGL Earth example](https://github.com/turban/webgl-earth). Shipping lanes: P. Benden, CC BY 4.0, simplified. City search: [GeoNames](https://www.geonames.org/) via [cities.json](https://github.com/lutangar/cities.json), CC BY 4.0. Fonts: Geist and IBM Plex Mono, SIL OFL. Icons: Lucide, ISC.
+Earth, cloud, Moon, night and star textures: [Solar System Scope](https://www.solarsystemscope.com/textures/), CC BY 4.0, adapted. Elevation: [WebGL Earth example](https://github.com/turban/webgl-earth). Shipping lanes: P. Benden, CC BY 4.0, simplified. City search: [GeoNames](https://www.geonames.org/) via [cities.json](https://github.com/lutangar/cities.json), CC BY 4.0. Fonts: Geist and IBM Plex Mono, SIL OFL. Icons: Lucide, ISC.

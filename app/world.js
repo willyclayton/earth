@@ -1,3 +1,5 @@
+import { terrain, detailUniforms } from "./terrain";
+import { constellation } from "./orbit";
 import * as T from "three";
 import {
   GeoVector,
@@ -57,7 +59,13 @@ function load(file, done) {
   map.wrapS = T.RepeatWrapping;
   return map;
 }
-export const U = { sun: { value: new V() } };
+export const U = {
+  ...detailUniforms,
+  art: { value: 0 },
+  night: { value: 0 },
+  skyCloud: { value: load("clouds4.jpg") },
+  sun: { value: new V() },
+};
 for (const [name, file] of Object.entries(maps))
   U[name] = {
     value: load(file, () => {
@@ -129,53 +137,115 @@ const globe = new T.Mesh(
 );
 globe.renderOrder = -3;
 scene.add(globe);
-scene.add(
-  new T.Mesh(
-    new T.SphereGeometry(1.19, 144, 96),
-    new T.ShaderMaterial({
-      vertexShader,
-      uniforms: U,
-      side: T.BackSide,
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      fragmentShader: `varying vec3 pos;uniform vec3 sun;uniform float daynight;
+const halo = new T.Mesh(
+  new T.SphereGeometry(1.19, 144, 96),
+  new T.ShaderMaterial({
+    vertexShader,
+    uniforms: U,
+    side: T.BackSide,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    fragmentShader: `varying vec3 pos;uniform vec3 sun;uniform float daynight;
  void main(){
  vec3 ray=normalize(pos-cameraPosition);
  vec3 nearPoint=cameraPosition-ray*dot(ray,cameraPosition);
  float h=length(nearPoint)-1.;
  if(h<0.)discard;
  float l=mix(1.,smoothstep(-.4,.65,dot(sun,normalize(nearPoint))),daynight);
- vec3 color=vec3(.19,.53,1.)*exp(-h*115.)+vec3(.035,.19,.59)*exp(-h*34.);
- gl_FragColor=vec4(color,.2+.6*l);}`,
-    }),
-  ),
+ vec3 color=vec3(.19,.53,1.)*exp(-h*115.)+vec3(.035,.19,.59)*exp(-h*31.)+vec3(.3,.56,1.)*exp(-h*450.);
+ gl_FragColor=vec4(color,.24+.72*l);}`,
+  }),
 );
+scene.add(halo);
 const sky = new T.Mesh(
   new T.SphereGeometry(97, 48, 32),
-  new T.MeshBasicMaterial({
-    map: loader.load(BASE + "sky.jpg"),
-    color: 0x8a94a8,
+  new T.ShaderMaterial({
+    vertexShader,
+    uniforms: {
+      stars: { value: loader.load(import.meta.env.BASE_URL + "sky.jpg") },
+    },
     side: T.BackSide,
+    depthWrite: false,
+    fragmentShader: `varying vec2 st;uniform sampler2D stars;void main(){vec3 s=texture2D(stars,st).rgb;gl_FragColor=vec4(vec3(.004,.009,.019)+s*vec3(.39,.51,.7),1.);}`,
+  }),
+);
+sky.rotation.z = 0.43;
+sky.rotation.x = -0.51;
+scene.add(sky);
+const stars = [];
+for (let i = 0; i < 28000; i++)
+  stars.push(...new V().randomDirection().multiplyScalar(88).toArray());
+const dust = new T.BufferGeometry();
+dust.setAttribute("position", new T.Float32BufferAttribute(stars, 3));
+const field = new T.Points(
+  dust,
+  new T.PointsMaterial({
+    size: 1.3,
+    sizeAttenuation: false,
+    color: 0xb5d7ff,
+    transparent: true,
+    opacity: 0.52,
     depthWrite: false,
   }),
 );
-sky.renderOrder = -5;
-scene.add(sky);
-// Open over the visitor's part of the world, judged by their time zone.
-const home = new Date().getTimezoneOffset() / -4;
+scene.add(field);
+field.renderOrder = -5;
+export const moon = new T.Mesh(
+  new T.SphereGeometry(0.273, 72, 48),
+  new T.MeshStandardMaterial({
+    map: loader.load(import.meta.env.BASE_URL + "moon.jpg"),
+  }),
+);
+const light = new T.DirectionalLight(0xffffff, 3.4);
+scene.add(moon, light, new T.AmbientLight(0xbaceff, 0.4));
+
+const decoration = new T.Group(),
+  motions = [];
+scene.add(decoration);
+constellation(decoration, motions);
+export function shortcut(x, y) {
+  caster.setFromCamera(
+    { x: (x * 2) / innerWidth - 1, y: 1 - (y * 2) / innerHeight },
+    camera,
+  );
+  if (
+    moon.visible &&
+    view.preset !== "Moon" &&
+    caster.intersectObject(moon).length &&
+    !unproject(x, y)
+  )
+    return "Moon";
+  if (decoration.visible) {
+    const point = caster.ray.intersectSphere(unit, new V());
+    const reach = point ? point.distanceTo(camera.position) : Infinity;
+    if (
+      caster
+        .intersectObject(decoration, true)
+        .some((h) => h.object.isMesh && h.distance < reach)
+    )
+      return "Orbit";
+  }
+}
 export const view = {
-  lat: 24,
-  lon: home + 40,
-  zoom: 0.3,
-  goalLat: 24,
-  goalLon: home,
+  lat: 28,
+  lon: 26,
+  zoom: 0.96,
+  goalLat: 28,
+  goalLon: 26,
   goalZoom: 1,
-  pace: 1.6,
+  pace: 2,
+  preset: "Earth",
 };
 let hd = false;
 function highRes() {
-  if (software || hd || renderer.capabilities.maxTextureSize < 8192) return;
+  if (
+    software ||
+    innerWidth < 680 ||
+    hd ||
+    renderer.capabilities.maxTextureSize < 8192
+  )
+    return;
   hd = true;
   for (const k of ["dayMap", "nightMap"]) {
     const t = load(maps[k].replace("4", ""), () => {
@@ -246,7 +316,7 @@ function placeSun() {
   );
 }
 export function render(dt) {
-  if (Date.now() - sunAt > 5000) {
+  if (view.preset !== "Earth" && Date.now() - sunAt > 5000) {
     sunAt = Date.now();
     placeSun();
   }
@@ -259,10 +329,12 @@ export function render(dt) {
   view.zoom *= (view.goalZoom / view.zoom) ** ease;
   const free = innerWidth / innerHeight,
     tall = 1 - (inset.bottom + inset.top) / innerHeight;
-  const size = Math.min(0.94 * tall, free * 0.92) * view.zoom;
+  const size =
+    Math.max(0.24, Math.min(0.774, 0.99 * tall, free * 0.87)) * view.zoom;
   const height = Math.sqrt(1 + 1 / (size * Math.tan(18 * D)) ** 2) - 1;
   // Tilt towards the horizon when close.
-  const pitch = 54 * D * T.MathUtils.smoothstep(view.zoom, 1.7, 7);
+  const lunar = view.preset === "Moon";
+  const pitch = lunar ? 0 : 40 * D * T.MathUtils.smoothstep(view.zoom, 2.5, 10);
   const up = vec(view.lat, view.lon),
     north = vec(view.lat + 90, view.lon);
   camera.position
@@ -273,8 +345,51 @@ export function render(dt) {
   camera.lookAt(up);
   camera.updateMatrixWorld();
   sky.position.copy(camera.position);
-  if (view.zoom > 1.8) highRes();
-  composer.render(dt);
+  field.position.copy(camera.position);
+  const art = view.preset === "Earth";
+  U.art.value = +art;
+  U.night.value = +(view.preset === "Night");
+  if (art) {
+    U.sun.value
+      .copy(vec(27, -49))
+      .lerp(
+        vec(view.lat + 12, view.lon - 40),
+        T.MathUtils.smoothstep(view.zoom, 2, 5),
+      )
+      .normalize();
+    U.daynight.value = 1;
+    sunAt = 0;
+  }
+  terrain(
+    !lunar && view.preset !== "Night",
+    view.zoom,
+    view.lat,
+    wrap(view.lon),
+    dt,
+  );
+  decoration.visible = art && view.zoom < 1.55;
+  if (decoration.visible) motions.forEach((fn) => fn(U.time.value));
+  globe.visible = halo.visible = !lunar;
+  moon.visible = lunar || art;
+  moon.scale.setScalar(lunar ? 1 / 0.273 : 1);
+  if (lunar) {
+    moon.position.set(0, 0, 0);
+    moon.rotation.set(0, -Math.PI / 2, 0);
+    light.position.copy(vec(24, -52));
+  } else if (art) {
+    light.position.copy(U.sun.value);
+    const basis = vec(28, 26),
+      right = vec(0, 116),
+      vertical = basis.clone().cross(right);
+    moon.position
+      .copy(basis.multiplyScalar(-5))
+      .addScaledVector(right, camera.aspect < 1 ? 1.28 : 3.62)
+      .addScaledVector(vertical, camera.aspect < 1 ? 2.28 : 1.65);
+    moon.lookAt(0, 0, 0);
+  }
+  if (view.zoom > 1.8 && !lunar) highRes();
+  if (software || !bloom.enabled) renderer.render(scene, camera);
+  else composer.render(dt);
 }
 // Screen position in CSS pixels, or null when hidden behind the globe.
 const p = new V();

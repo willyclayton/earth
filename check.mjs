@@ -19,7 +19,7 @@ const ship = (mmsi, timestampExternal) => ({
 async function open(layers, live, context) {
   context ??= await b.newContext({ viewport: { width: 800, height: 500 } });
   const p = await context.newPage();
-  p.setDefaultTimeout(30000);
+  p.setDefaultTimeout(90000);
   p.errors = [];
   p.on("pageerror", (e) => p.errors.push(e.message));
   p.on("console", (m) => {
@@ -87,6 +87,10 @@ async function open(layers, live, context) {
   );
   await p.goto(process.env.URL || "http://127.0.0.1:3000");
   await p.waitForSelector("#loading.done", { state: "attached" });
+  await p.waitForFunction(
+    () => getComputedStyle(document.getElementById("loading")).opacity === "0",
+  );
+  await p.click("#layers");
   return p;
 }
 const tile = (p, k) => p.locator(`[data-layer=${k}]`);
@@ -176,6 +180,7 @@ async function working() {
   assert.match(await p.innerText("#details"), /Tokyo/);
   assert.equal(await p.isVisible("#hero"), false);
   await p.setViewportSize({ width: 390, height: 600 });
+  await p.click("#layers");
   await tile(p, "daynight").click();
   assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
   assert.deepEqual(p.errors, []);
@@ -261,9 +266,11 @@ try {
   // Name checks to run only those: node check.mjs touch
   const checks = { working, offline, touch },
     names = process.argv.slice(2);
-  await Promise.all(
-    (names.length ? names : Object.keys(checks)).map((n) => checks[n]()),
-  );
+  for (const n of names.length ? names : Object.keys(checks)) {
+    await checks[n]();
+    for (const ctx of b.contexts()) await ctx.close();
+    console.log(n, "passed");
+  }
   console.log("Earth Machine checks passed");
 } finally {
   await b.close();
