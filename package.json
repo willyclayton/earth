@@ -23,9 +23,11 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@mapbox/vector-tile": "^3.0.0",
     "astronomy-engine": "^2.1.19",
     "jsfive": "^0.4.2",
     "lucide": "^1.95.0",
+    "pbf": "^5.2.1",
     "satellite.js": "^6.0.2",
     "three": "^0.188.0"
   },

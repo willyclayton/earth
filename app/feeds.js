@@ -1,3 +1,5 @@
+import { PbfReader } from "pbf";
+import { VectorTile } from "@mapbox/vector-tile";
 import { RELAY } from "./config";
 // Live position feeds. Every item carries the time of its own fix, and anything
 // older than the feed's limit is dropped rather than shown as current.
@@ -117,13 +119,109 @@ const ais = (
           ? cog
           : 0,
 });
-const sea = relayed("ships");
-const world = () =>
-  sea(
-    20 * MINUTE,
-    ([id, lat, lon, sog, cog, heading, time, ...details], skew) =>
-      ais(id, lat, lon, sog, cog, heading, time + skew, ...details),
+// Worldwide ships come as map tiles from Open Waters, which browsers may read
+// directly. The whole world reloads every two minutes, the area in view faster.
+const TILES = "https://ais.openwaters.io/v1/vessels/";
+const WORLD = 4;
+const afloat = new Map(),
+  empty = new Set();
+let worldAt = 0,
+  sweeps = 0;
+async function shipTile(z, x, y) {
+  const r = await fetch(
+    `${TILES}tiles/${z}/${x}/${y}?kind=vessel&type=70-89&max_age=20m`,
+    { signal: AbortSignal.timeout(25000) },
   );
+  if (!r.ok) throw Error("openwaters.io returned " + r.status);
+  const now = Date.now(),
+    layer = new VectorTile(new PbfReader(await r.arrayBuffer())).layers.vessels;
+  if (z === WORLD) empty[layer?.length ? "delete" : "add"](x + "/" + y);
+  for (let i = 0; i < (layer?.length || 0); i++) {
+    const f = layer.feature(i),
+      p = f.properties,
+      [lon, lat] = f.toGeoJSON(x, y, z).geometry.coordinates,
+      time = now - p.age_s * 1000;
+    if (afloat.get(p.mmsi)?.time > time) continue;
+    afloat.set(p.mmsi, {
+      ...ais(
+        p.mmsi,
+        lat,
+        lon,
+        p.sog ?? 102.3,
+        p.cog ?? 360,
+        p.heading ?? 511,
+        time,
+        p.type,
+        p.name,
+      ),
+      heard: p.source,
+    });
+  }
+}
+async function shipTiles(jobs) {
+  let failure;
+  await Promise.all(
+    Array.from({ length: 12 }, async () => {
+      for (let job; !failure && (job = jobs.pop());)
+        try {
+          await shipTile(...job);
+        } catch (e) {
+          failure = e;
+        }
+    }),
+  );
+  if (failure) throw failure;
+}
+const grid = (z) =>
+  Array.from({ length: 4 ** z }, (_, i) => [z, i % 2 ** z, i >> z]);
+function around({ lat, lon, zoom }) {
+  if (!(zoom > 2)) return [];
+  const z = zoom > 8 ? 7 : zoom > 4 ? 6 : 5,
+    n = 2 ** z,
+    rad = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180,
+    cx = Math.floor(((lon + 180) / 360) * n),
+    cy = Math.floor(((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * n);
+  return Array.from({ length: 9 }, (_, i) => [
+    z,
+    (cx - 1 + (i % 3) + n) % n,
+    cy - 1 + Math.floor(i / 3),
+  ]).filter(([, , y]) => y >= 0 && y < n);
+}
+async function world(view) {
+  let failure;
+  const keep = (e) => (failure = e);
+  // A coarse world first, so ships appear quickly.
+  await shipTiles([...(afloat.size ? [] : grid(2)), ...around(view)]).catch(
+    keep,
+  );
+  if (!failure && Date.now() - worldAt > 2 * MINUTE) {
+    worldAt = Date.now();
+    // Open ocean is mostly empty, so those tiles are asked for less often.
+    const all = sweeps++ % 5 === 0;
+    shipTiles(
+      grid(WORLD).filter(([, x, y]) => all || !empty.has(x + "/" + y)),
+    ).catch(() => (worldAt = Date.now() - MINUTE));
+  }
+  const items = fresh([...afloat.values()], 20 * MINUTE);
+  for (const [id, i] of afloat)
+    if (Date.now() - i.time > 20 * MINUTE) afloat.delete(id);
+  if (failure && !items.length) throw failure;
+  return items;
+}
+// The map tiles leave out the voyage, so it is looked up for one ship at a time.
+export async function voyage(mmsi) {
+  try {
+    const { properties: p } = await get(TILES + mmsi);
+    return {
+      destination: p.destination,
+      draught: p.draught,
+      length: p.length,
+      built: p.particulars?.year_built,
+    };
+  } catch {
+    return null;
+  }
+}
 let registry;
 async function baltic() {
   const base = "https://meri.digitraffic.fi/api/ais/v1/";
@@ -159,15 +257,21 @@ async function baltic() {
   );
 }
 let balticShips = { at: 0 };
-export async function ships() {
+export async function ships(view) {
   if (Date.now() - balticShips.at > MINUTE)
     balticShips = { at: Date.now(), result: baltic() };
-  const [w, b] = await Promise.allSettled([world(), balticShips.result]);
+  const [w, b] = await Promise.allSettled([world(view), balticShips.result]);
   if (w.status === "rejected" && b.status === "rejected") throw b.reason;
   const all = new Map();
   for (const part of [b, w])
     for (const i of part.value || [])
-      if (!(all.get(i.id)?.time > i.time)) all.set(i.id, i);
+      if (!(all.get(i.id)?.time > i.time))
+        // Keep details that only the other feed has.
+        all.set(i.id, {
+          ...i,
+          destination: i.destination ?? all.get(i.id)?.destination,
+          draught: i.draught ?? all.get(i.id)?.draught,
+        });
   return {
     items: fresh([...all.values()], 20 * MINUTE),
     worldwide: w.status === "fulfilled",

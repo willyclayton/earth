@@ -37,8 +37,8 @@ export const layers = {
     color: "#45c8ff",
     every: 15000,
     source: [
-      "AISStream and Fintraffic",
-      "https://www.digitraffic.fi/en/marine-traffic/",
+      "Open Waters AIS and Fintraffic",
+      "https://openwaters.io/ais/#license",
     ],
   },
   trains: {
@@ -176,12 +176,16 @@ const load = {
     };
   },
   async ships() {
-    const { items, worldwide } = await feeds.ships();
+    const { items, worldwide } = await feeds.ships({
+      lat: view.goalLat,
+      lon: ((((view.goalLon + 540) % 360) + 360) % 360) - 180,
+      zoom: view.zoom,
+    });
     markers.ships.set(items, 120, 1200);
     return {
       n: items.length,
       text: worldwide
-        ? "cargo ships and tankers"
+        ? "cargo ships and tankers, not for navigation"
         : "cargo ships and tankers, Baltic Sea only",
       time: newest(items),
     };

@@ -1,4 +1,5 @@
 // Feeds are replaced with fixtures, so this checks the app, not the providers.
+import { PbfWriter } from "pbf";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const b = await chromium.launch({
@@ -16,7 +17,7 @@ const ship = (mmsi, timestampExternal) => ({
   properties: { sog: 10, cog: 90, heading: 90, timestampExternal },
 });
 async function open(layers, live) {
-  const p = await b.newPage({ viewport: { width: 1000, height: 700 } });
+  const p = await b.newPage({ viewport: { width: 800, height: 500 } });
   p.setDefaultTimeout(30000);
   p.errors = [];
   p.on("pageerror", (e) => p.errors.push(e.message));
@@ -41,33 +42,29 @@ async function open(layers, live) {
     "",
   ];
   await p.route("**/relay/**", (r) =>
-    !live
-      ? r.fulfill({ status: 502 })
-      : r.request().url().includes("/planes")
-        ? r.fulfill(
-            json({ now, items: [plane("tst1", 1000), plane("old1", 600000)] }),
-          )
-        : r.fulfill(
-            json({
-              now,
-              items: [
-                [
-                  9,
-                  10,
-                  -30,
-                  14,
-                  90,
-                  90,
-                  now,
-                  80,
-                  "FAR TANKER",
-                  "ROTTERDAM",
-                  12,
-                ],
-              ],
-            }),
-          ),
+    live
+      ? r.fulfill(
+          json({ now, items: [plane("tst1", 1000), plane("old1", 600000)] }),
+        )
+      : r.fulfill({ status: 502 }),
   );
+  await p.route("https://ais.openwaters.io/**", (r) => {
+    const url = r.request().url(),
+      headers = { "Access-Control-Allow-Origin": "*" };
+    if (!live) return r.fulfill({ status: 503, headers });
+    if (url.endsWith("/vessels/9"))
+      return r.fulfill(
+        json({
+          properties: { destination: "ROTTERDAM", draught: 12, length: 330 },
+        }),
+      );
+    // One tanker, in the middle of tile 4/6/6: 33.8 N, 33.75 W.
+    return r.fulfill({
+      headers,
+      contentType: "application/vnd.mapbox-vector-tile",
+      body: url.includes("/tiles/4/6/6?") ? shipTile() : Buffer.alloc(0),
+    });
+  });
   if (live) {
     await p.route("**/ais/v1/vessels", (r) =>
       r.fulfill(
@@ -103,38 +100,81 @@ const until = (p, k, text) =>
         .textContent.includes(text),
     [k, text],
   );
+// A vector tile with one vessel, encoded as the Mapbox Vector Tile format.
+function shipTile() {
+  const pbf = new PbfWriter(),
+    values = {
+      mmsi: 9,
+      name: "TOKYO TANKER",
+      type: 80,
+      sog: 14,
+      cog: 90,
+      age_s: 5,
+      source: "station",
+    };
+  pbf.writeMessage(3, (_, l) => {
+    l.writeVarintField(15, 2);
+    l.writeStringField(1, "vessels");
+    l.writeMessage(2, (_, f) => {
+      f.writePackedVarint(
+        2,
+        Object.keys(values).flatMap((_, i) => [i, i]),
+      );
+      f.writeVarintField(3, 1);
+      f.writePackedVarint(4, [9, 4096, 4096]);
+    });
+    for (const k of Object.keys(values)) l.writeStringField(3, k);
+    for (const v of Object.values(values))
+      l.writeMessage(4, (_, x) =>
+        typeof v === "string"
+          ? x.writeStringField(1, v)
+          : x.writeVarintField(5, v),
+      );
+    l.writeVarintField(5, 4096);
+  });
+  return Buffer.from(pbf.finish());
+}
 async function working() {
   const p = await open(
     ["planes", "ships", "airports", "ports", "rail", "city", "daynight"],
     true,
   );
-  // Old fixes and passenger ships are left out; relay and Baltic ships merge.
+  // Old fixes and passenger ships are left out; worldwide and Baltic ships merge.
   await until(p, "planes", "1");
   await until(p, "ships", "2");
   await until(p, "airports", "3,");
   await tile(p, "ships").hover();
   assert.match(
     await p.innerText("#status"),
-    /2 cargo ships and tankers, updated/,
+    /2 cargo ships and tankers, not for navigation, updated/,
   );
   for (const [query, want] of [
     ["test cargo", /TEST CARGO[\s\S]*Cargo ship[\s\S]*5 m/],
-    ["far tanker", /FAR TANKER[\s\S]*Tanker[\s\S]*ROTTERDAM/],
+    [
+      "tokyo tanker",
+      /TOKYO TANKER[\s\S]*Tanker[\s\S]*ROTTERDAM[\s\S]*Volunteer/,
+    ],
     ["tst1", /TST1[\s\S]*TEST JET[\s\S]*35,000 ft/],
   ]) {
     await p.fill("#query", query);
     await p.click("#results button");
-    assert.match(await p.innerText("#details"), want);
+    // Voyage details arrive a moment after the card opens.
+    await p.waitForFunction(
+      (want) =>
+        new RegExp(want).test(document.querySelector("#details").innerText),
+      want.source,
+    );
     assert.ok(await p.isVisible("#hero"));
   }
   await p.evaluate(() => document.activeElement.blur());
   await p.keyboard.press("Escape");
   assert.equal(await p.isVisible("#card"), false);
+  // The city wins over the ship that shares its name.
   await p.fill("#query", "Tokyo");
   await p.click("#results button");
   assert.match(await p.innerText("#details"), /Tokyo/);
   assert.equal(await p.isVisible("#hero"), false);
-  await p.setViewportSize({ width: 390, height: 844 });
+  await p.setViewportSize({ width: 390, height: 600 });
   await tile(p, "daynight").click();
   assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
   assert.deepEqual(p.errors, []);

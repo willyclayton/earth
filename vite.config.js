@@ -4,7 +4,7 @@ export default defineConfig(({ command, isPreview }) => ({
   root: "app",
   base: command === "build" || isPreview ? "/earth/dist/" : "/",
   build: { outDir: "../dist", emptyOutDir: true, chunkSizeWarningLimit: 900 },
-  // The aircraft and ship relay: npm run relay
+  // The aircraft relay: npm run relay
   server: {
     proxy: {
       "/relay": {

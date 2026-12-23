@@ -13,7 +13,7 @@ import {
 } from "./world";
 import { where } from "./markers";
 import * as L from "./layers";
-import { route } from "./feeds";
+import { route, voyage } from "./feeds";
 import { Stage } from "./stage";
 
 const $ = (s) => document.querySelector(s);
@@ -210,6 +210,13 @@ const n = (x, unit, digits = 0) =>
     : x.toLocaleString("en-US", { maximumFractionDigits: digits }) + " " + unit;
 const place = (lat, lon) =>
   `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
+const HEARD = {
+  aishub: "AISHub",
+  aisstream: "aisstream.io",
+  kystverket: "Norwegian Coastal Administration",
+  barentswatch: "BarentsWatch",
+  digitraffic: "Fintraffic",
+};
 const describe = {
   planes: (i) => [
     i.callsign || "No callsign",
@@ -241,7 +248,13 @@ const describe = {
       ["Speed", n(i.knots, "kn", 1)],
       ["Course", n(i.heading, "°")],
       ["Draught", i.draught ? n(i.draught, "m", 1) : null],
+      ["Length", n(i.length, "m")],
+      ["Built", i.built],
       ["MMSI", i.id],
+      [
+        "Heard by",
+        HEARD[i.heard] || (i.heard ? "Volunteer receiver" : "Fintraffic"),
+      ],
       ["Position", ago(i.time)],
     ],
   ],
@@ -282,6 +295,12 @@ function select(k, item, follow) {
   selected = { k, item };
   following = follow && L.layers[k].every;
   card(...describe[k](item), shape(k, item));
+  if (k === "ships")
+    voyage(item.id).then((more) => {
+      if (!more || selected?.item?.id !== item.id) return;
+      selected.more = more;
+      refreshCard();
+    });
   if (k === "planes" && item.callsign)
     route(item.callsign).then(async (codes) => {
       if (!codes || selected?.item.id !== item.id) return;
@@ -315,6 +334,8 @@ function refreshCard() {
   if (!now || !L.enabled.has(selected.k)) return deselect();
   selected.item = now;
   now.route = selected.route;
+  for (const [k, v] of Object.entries(selected.more || {}))
+    now[k] = v ?? now[k];
   card(...describe[selected.k](now), shape(selected.k, now));
 }
 function showPlace(lat, lon, title) {
@@ -387,14 +408,16 @@ $("#query").oninput = async (e) => {
       select(k, item, true);
     },
   }));
-  const seen = new Set();
+  const seen = new Set(),
+    exact = [];
   for (const [city, country, lat, lon] of list
     .filter(([c]) => fold(c).startsWith(q))
     .sort((a, b) => a[0].length - b[0].length)) {
     if (found.length >= 8) break;
     if (seen.has(city + country)) continue;
     seen.add(city + country);
-    found.push({
+    // A city typed in full comes before ships that share its name.
+    (fold(city) === q ? exact : found).push({
       label: city,
       note: country,
       run() {
@@ -404,6 +427,7 @@ $("#query").oninput = async (e) => {
       },
     });
   }
+  found.unshift(...exact);
   box.innerHTML =
     found
       .map(
