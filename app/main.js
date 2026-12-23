@@ -93,11 +93,15 @@ for (const el of tiles) {
     status();
     legend();
   };
-  el.onpointerenter = el.onfocus = () => {
+  // Only a real mouse or the keyboard previews a layer. On a phone, changing the
+  // page as a finger lands makes the browser drop the tap.
+  const preview = () => {
     item.hover = true;
     focus = k;
     status();
   };
+  el.onpointerenter = (e) => e.pointerType === "mouse" && preview();
+  el.onfocus = () => el.matches(":focus-visible") && preview();
   el.onpointerleave = el.onblur = () => (item.hover = false);
 }
 // The strip scrolls sideways with a normal mouse wheel too.
@@ -141,11 +145,11 @@ function status() {
       if (s.time) text += ", updated " + ago(s.time);
     }
   }
-  const html = `<b style="color:${l.color}">${l.name}</b> ${esc(text)}. <a href="${l.source[1]}" target="_blank" rel="noopener">${l.source[0]}</a>`;
-  if ($("#status").dataset.html !== html) {
-    $("#status").dataset.html = html;
-    $("#status").innerHTML = html;
-  }
+  const html = `<b style="color:${l.color}">${l.name}</b> ${esc(text)}.`,
+    [words, link] = $("#status").children;
+  if (words.dataset.html !== html) words.innerHTML = words.dataset.html = html;
+  if (link.textContent !== l.source[0])
+    [link.textContent, link.href] = l.source;
 }
 function legend() {
   const bar = (title, colors, ticks) =>
@@ -191,14 +195,17 @@ function card(title, sub, rows, kind = null) {
   $("#card").hidden = false;
   pose(kind);
   $("#details").innerHTML =
-    `<h2>${esc(title)}</h2><p>${esc(sub)}</p><button class="close" aria-label="Close details">${icon(X)}</button><dl>` +
+    `<h2>${esc(title)}</h2><p>${esc(sub)}</p><dl>` +
     rows
       .filter(([, v]) => v != null && v !== "" && !/NaN|undefined/.test(v))
       .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
       .join("") +
     "</dl>";
-  $("#details .close").onclick = deselect;
 }
+// These buttons stay put while the text around them refreshes every second, so
+// a tap can never land on one that was just replaced.
+$("#close").innerHTML = icon(X);
+$("#close").onclick = deselect;
 function deselect() {
   selected = following = null;
   L.showRoute(null);
@@ -538,7 +545,11 @@ canvas.onpointermove = (e) => {
     if (before > 0) zoom(separation() / before);
     return;
   }
-  if (Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) > 4)
+  // A finger always slides a little during a tap.
+  if (
+    Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) >
+    (e.pointerType === "touch" ? 12 : 4)
+  )
     dragged = true;
   if (dragged) {
     following = null;
@@ -553,7 +564,10 @@ canvas.onpointermove = (e) => {
 canvas.onpointerup = (e) => {
   pointers.delete(e.pointerId);
   if (dragged) return;
-  const hit = L.pick(e.clientX, e.clientY, e.pointerType === "touch" ? 24 : 14);
+  // Where the finger landed is more precise than where it lifted.
+  const x = origin.clientX,
+    y = origin.clientY,
+    hit = L.pick(x, y, e.pointerType === "touch" ? 30 : 14);
   if (hit) {
     // Fly to moving things and stay with them.
     const moving = L.layers[hit.k].every && hit.k !== "clouds";
@@ -566,7 +580,7 @@ canvas.onpointerup = (e) => {
     return select(hit.k, hit.item, moving);
   }
   deselect();
-  const at = unproject(e.clientX, e.clientY);
+  const at = unproject(x, y);
   if (at) showPlace(...at);
 };
 canvas.onpointercancel = (e) => pointers.delete(e.pointerId);

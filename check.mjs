@@ -16,8 +16,9 @@ const ship = (mmsi, timestampExternal) => ({
   geometry: { coordinates: [20, 59] },
   properties: { sog: 10, cog: 90, heading: 90, timestampExternal },
 });
-async function open(layers, live) {
-  const p = await b.newPage({ viewport: { width: 800, height: 500 } });
+async function open(layers, live, context) {
+  context ??= await b.newContext({ viewport: { width: 800, height: 500 } });
+  const p = await context.newPage();
   p.setDefaultTimeout(30000);
   p.errors = [];
   p.on("pageerror", (e) => p.errors.push(e.message));
@@ -38,14 +39,11 @@ async function open(layers, live) {
     450,
     90,
     0,
-    now - age,
-    "",
+    age,
   ];
-  await p.route("**/relay/**", (r) =>
+  await p.route("**/relay/api/**", (r) =>
     live
-      ? r.fulfill(
-          json({ now, items: [plane("tst1", 1000), plane("old1", 600000)] }),
-        )
+      ? r.fulfill(json({ items: [plane("tst1", 1), plane("old1", 600)] }))
       : r.fulfill({ status: 502 }),
   );
   await p.route("https://ais.openwaters.io/**", (r) => {
@@ -179,6 +177,66 @@ async function working() {
   assert.equal(await tile(p, "daynight").getAttribute("aria-pressed"), "false");
   assert.deepEqual(p.errors, []);
 }
+// One tap must be enough, and nothing may change before the tap completes.
+async function touch() {
+  const context = await b.newContext({
+      viewport: { width: 390, height: 600 },
+      hasTouch: true,
+      isMobile: true,
+    }),
+    p = await open(["planes", "city"], true, context);
+  await until(p, "planes", "1");
+  await p.evaluate(() => {
+    window.log = [];
+    new MutationObserver(() => log.push("change")).observe(
+      document.querySelector("#status"),
+      { childList: true, subtree: true },
+    );
+    for (const type of ["pointerenter", "pointerup"])
+      document
+        .querySelector("[data-layer=ships]")
+        .addEventListener(type, () => log.push(type));
+  });
+  await tile(p, "ships").tap();
+  assert.equal(await tile(p, "ships").getAttribute("aria-pressed"), "true");
+  const log = await p.evaluate(() => window.log);
+  assert.ok(
+    !log
+      .slice(log.indexOf("pointerenter"), log.indexOf("pointerup"))
+      .includes("change"),
+    log.join(),
+  );
+  // A finger that slides 8 pixels is still a tap on an airplane.
+  await p.fill("#query", "tst1");
+  await p.tap("#results button");
+  await p.waitForSelector("#close");
+  // The camera flies to the airplane and centers it.
+  await p.waitForFunction(
+    () => {
+      const { x, y } = document.querySelector("#ring").getBoundingClientRect(),
+        still = Math.hypot(x - window.x, y - window.y) < 0.5;
+      [window.x, window.y] = [x, y];
+      return still;
+    },
+    null,
+    { polling: 1500 },
+  );
+  const [x, y] = await p.evaluate(() => [window.x, window.y]);
+  await p.tap("#close");
+  assert.equal(await p.isVisible("#card"), false);
+  const cdp = await context.newCDPSession(p),
+    finger = (type, x, y) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      });
+  await finger("touchStart", x, y);
+  await finger("touchMove", x + 6, y + 5);
+  await finger("touchEnd");
+  await p.waitForSelector("#card:not([hidden])");
+  assert.match(await p.innerText("#details"), /TST1/);
+  assert.deepEqual(p.errors, []);
+}
 async function offline() {
   const keys = [
     "planes",
@@ -197,7 +255,12 @@ async function offline() {
   assert.deepEqual(p.errors, []);
 }
 try {
-  await Promise.all([working(), offline()]);
+  // Name checks to run only those: node check.mjs touch
+  const checks = { working, offline, touch },
+    names = process.argv.slice(2);
+  await Promise.all(
+    (names.length ? names : Object.keys(checks)).map((n) => checks[n]()),
+  );
   console.log("Earth Machine checks passed");
 } finally {
   await b.close();

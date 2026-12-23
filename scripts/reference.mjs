@@ -148,13 +148,25 @@ save(
       for (const a of airports)
         if (
           Math.sin(lat * D) * Math.sin(a[4] * D) +
-            Math.cos(lat * D) * Math.cos(a[4] * D) * Math.cos((lon - a[5]) * D) >
+            Math.cos(lat * D) *
+              Math.cos(a[4] * D) *
+              Math.cos((lon - a[5]) * D) >
           Math.cos(4.2 * D)
         )
           w += a[6] ? 12 : 2;
       tiles.push([Math.round(lat * 10) / 10, Math.round(lon * 10) / 10, w]);
     }
   }
-  writeFileSync("relay/tiles.json", JSON.stringify(tiles));
-  console.log("tiles", tiles.length, "with airports", tiles.filter((t) => t[2]).length);
+  writeFileSync(
+    "relay/tiles.js",
+    "// Circles that cover every place aircraft are heard: [lat, lon, airport traffic].\n// Written by scripts/reference.mjs.\nexport default " +
+      JSON.stringify(tiles) +
+      ";\n",
+  );
+  console.log(
+    "tiles",
+    tiles.length,
+    "with airports",
+    tiles.filter((t) => t[2]).length,
+  );
 }

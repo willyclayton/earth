@@ -1,6 +1,7 @@
 import { PbfReader } from "pbf";
 import { VectorTile } from "@mapbox/vector-tile";
 import { RELAY } from "./config";
+import CIRCLES from "../relay/tiles.js";
 // Live position feeds. Every item carries the time of its own fix, and anything
 // older than the feed's limit is dropped rather than shown as current.
 const MINUTE = 60000;
@@ -23,68 +24,124 @@ const fresh = (items, limit) => {
   );
 };
 
-// The relay sends everything once, then only what changed.
-function relayed(path) {
-  const known = new Map();
-  let since = 0,
-    last = 0;
-  return async (limit, read, query = "") => {
-    if (!RELAY) throw Error("the relay is not set up yet");
-    // After a pause, start again rather than trust a gap.
-    if (Date.now() - last > 2 * MINUTE) since = 0;
-    const d = await get(
-      new URL(`${RELAY}/${path}?since=${since}${query}`, location.href),
-    );
-    last = Date.now();
-    since = d.now;
-    // Fix times come from the relay's clock.
-    const skew = last - d.now;
-    for (const row of d.items) known.set(row[0], read(row, skew));
-    const items = fresh([...known.values()], limit);
-    if (items.length < known.size) {
-      known.clear();
-      for (const i of items) known.set(i.id, i);
-    }
-    if (!items.length && d.error) throw Error(d.error);
-    return items;
-  };
-}
+// The relay answers for one circle of sky per second. While the layer is on,
+// this keeps asking, taking turns between the area in view and the whole world.
 export const PLANE_LIFE = 5 * MINUTE;
-const sky = relayed("planes");
-export const planes = (view) =>
-  sky(
-    PLANE_LIFE,
-    (
-      [
-        id,
-        callsign,
-        model,
-        registration,
-        lat,
-        lon,
-        feet,
-        knots,
-        heading,
-        climb,
-        time,
-      ],
-      skew,
-    ) => ({
-      id,
-      callsign,
-      model,
-      registration,
-      lat,
-      lon,
-      feet,
-      heading,
-      climb,
-      speed: knots * 0.514444,
-      alt: ((feet || 0) * 0.3048) / 6371000,
-      time: time + skew,
-    }),
-    view ? `&lat=${view.lat.toFixed(2)}&lon=${view.lon.toFixed(2)}` : "",
-  );
+const flying = new Map();
+const circles = CIRCLES.map(([lat, lon, count], id) => ({
+  id,
+  lat,
+  lon,
+  count,
+  at: 0,
+}));
+const RAD = Math.PI / 180;
+let looking = null,
+  planesWanted = 0,
+  sweeping = null,
+  planeError = null;
+function nextCircle(turn) {
+  const now = Date.now();
+  let best,
+    score = 8000;
+  if (turn % 2 && looking)
+    for (const c of circles) {
+      const near =
+        Math.sin(c.lat * RAD) * Math.sin(looking.lat * RAD) +
+        Math.cos(c.lat * RAD) *
+          Math.cos(looking.lat * RAD) *
+          Math.cos((c.lon - looking.lon) * RAD);
+      if (near > Math.cos(8 * RAD) && now - c.at > score)
+        [score, best] = [now - c.at, c];
+    }
+  if (best) return best;
+  score = 0;
+  for (const c of circles) {
+    const s = Math.min(now - c.at, 30 * MINUTE) * Math.sqrt(c.count + 0.05);
+    if (s > score) [score, best] = [s, c];
+  }
+  return best;
+}
+async function sweep() {
+  // Unvisited circles count as a minute old, so they never crowd out busy ones.
+  for (const c of circles) c.at ||= Date.now() - MINUTE;
+  for (
+    let turn = 0;
+    Date.now() - planesWanted < 15000 && !document.hidden;
+    turn++
+  ) {
+    const started = Date.now(),
+      circle = nextCircle(turn),
+      before = circle.at;
+    let pause = 1100;
+    circle.at = started;
+    try {
+      const r = await fetch(
+        new URL(`${RELAY}/api/planes?tile=${circle.id}`, location.href),
+        { signal: AbortSignal.timeout(15000) },
+      );
+      if (!r.ok) throw Error("the relay returned " + r.status);
+      const { items } = await r.json(),
+        sent = Date.now() - (Number(r.headers.get("Age")) || 0) * 1000;
+      circle.count = items.length;
+      for (const row of items) {
+        const plane = aircraft(row, sent);
+        if (!(flying.get(plane.id)?.time > plane.time))
+          flying.set(plane.id, plane);
+      }
+      planeError = null;
+    } catch (e) {
+      circle.at = before;
+      planeError = e;
+      pause = 5000;
+    }
+    await new Promise((r) =>
+      setTimeout(r, Math.max(50, started + pause - Date.now())),
+    );
+  }
+}
+const aircraft = (
+  [
+    id,
+    callsign,
+    model,
+    registration,
+    lat,
+    lon,
+    feet,
+    knots,
+    heading,
+    climb,
+    age,
+  ],
+  sent,
+) => ({
+  id,
+  callsign,
+  model,
+  registration,
+  lat,
+  lon,
+  feet,
+  heading,
+  climb,
+  speed: knots * 0.514444,
+  alt: ((feet || 0) * 0.3048) / 6371000,
+  time: sent - age * 1000,
+});
+export async function planes(view) {
+  if (!RELAY) throw Error("the relay is not set up yet");
+  looking = view;
+  planesWanted = Date.now();
+  sweeping ??= sweep().finally(() => (sweeping = null));
+  // Give the first answers a moment to arrive.
+  for (let i = 0; i < 40 && !flying.size && !planeError; i++)
+    await new Promise((r) => setTimeout(r, 200));
+  for (const [id, p] of flying)
+    if (Date.now() - p.time > PLANE_LIFE) flying.delete(id);
+  if (!flying.size && planeError) throw planeError;
+  return fresh([...flying.values()], PLANE_LIFE);
+}
 
 const ais = (
   id,
